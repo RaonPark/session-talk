@@ -273,20 +273,21 @@ const address = (pid) => process.platform === "win32"
 const push = (pid, ask = {}) => new Promise((done) => {
   let reply = "", blocked = false;
   const socket = connect(address(pid));
-  socket.setEncoding("utf8").setTimeout(10_000, () => socket.destroy());
+  socket.setEncoding("utf8").setTimeout(25_000, () => socket.destroy()); // longer than the channel needs to answer
   socket.on("connect", () => socket.write(`${JSON.stringify(ask)}\n`)).on("data", (text) => { reply += text; })
     .on("error", (e) => { blocked = e.code === "EPERM" || e.code === "EACCES"; })
     .on("close", () => { try { done(JSON.parse(reply)); } catch { done({ on: false, blocked }); } });
 });
 
 // Tells whether the user started this Claude Code with the channel of this plugin, or null when that is unknown.
-// Claude Code drops the events of any other channel and does not say so.
-const hasChannel = (pid) => new Promise((done) => {
+// Claude Code drops the events of any other channel and does not say so. The first PowerShell on a slow computer can take
+// longer than 8 seconds. A hook cannot wait for that, but the channel can.
+const hasChannel = (pid, timeout = 8_000) => new Promise((done) => {
   const find = (text) => done(text.trim() ? /--(dangerously-load-development-)?channels\b.*\bsession-talk/s.test(text) : null);
   if (process.platform === "linux") try { return find(readFileSync(`/proc/${pid}/cmdline`, "utf8")); } catch { return done(null); }
   const [command, ...args] = process.platform === "win32"
     ? [join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`] : ["/bin/ps", "-ww", "-o", "args=", "-p", String(pid)];
-  execFile(command, args, { timeout: 8_000, windowsHide: true }, (e, out) => e ? done(null) : find(out));
+  execFile(command, args, { timeout, windowsHide: true }, (e, out) => e ? done(null) : find(out));
 });
 
 // In Claude Code and Antigravity, a background command that ends starts a turn. So "listen" sleeps until its file is gone, and a sender
@@ -739,7 +740,7 @@ const commands = {
       createInterface({ input: socket }).once("line", async (line) => {
         try {
           const ask = JSON.parse(line);
-          on ??= await hasChannel(claude);
+          on ??= await hasChannel(claude, 20_000);
           // The text comes from here and not from the sender, so that nothing else gets into the session this way.
           if (on !== false && ask.name) write({ method: "notifications/claude/channel", params: { meta: { room: checkName(ask.room), name: checkName(ask.name) },
             content: `A message for "${ask.name}" is waiting in room "${ask.room}". Read it with: node "${script}" read ${ask.name} --room ${ask.room}` } });
