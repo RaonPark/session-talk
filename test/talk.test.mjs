@@ -27,7 +27,7 @@ function setup() {
     db.close();
   };
   const sql = (text) => { const db = new DatabaseSync(join(home, "talk.db")); db.exec(text); db.close(); };
-  return { home, talk, age, sql, read: (name, env) => talk(["wait", name, "--timeout", "0"], env) };
+  return { home, talk, age, sql, read: (name, env) => talk(["read", name], env) };
 }
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const A = { CLAUDE_CODE_SESSION_ID: "session-a" }, B = { ANTIGRAVITY_CONVERSATION_ID: "session-b" };
@@ -71,6 +71,26 @@ function fakeCodex(home, threads, bin = join(home, "bin")) {
   install(bin, "codex", "@openai/codex", code);
   return { record, notices: () => existsSync(record) ? 1 : 0, env: { PATH: bin } };
 }
+// Stands in for a Claude Code that was started with these arguments. It starts the channel in the way the manifest says,
+// and collects what the channel sends to it.
+async function claudeWindow(home, ...args) {
+  const { mcpServers } = JSON.parse(readFileSync(new URL("../.claude-plugin/plugin.json", import.meta.url), "utf8")), server = Object.values(mcpServers)[0];
+  const channel = server.args.map((a) => a.replace("${CLAUDE_PLUGIN_ROOT}", fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "")));
+  const code = `const child = require("node:child_process").spawn(process.execPath, ${JSON.stringify(channel)}, { stdio: ["pipe", "inherit", "inherit"], windowsHide: true });
+    process.stdin.on("end", () => child.stdin.end()).pipe(child.stdin); child.on("exit", (code) => process.exit(code));`;
+  const main = join(home, `claude-${args.length}.cjs`);
+  writeFileSync(main, code);
+  const app = spawn(process.execPath, [main, ...args], { env: { ...clean, ...alone(home) }, stdio: ["pipe", "pipe", "pipe"] }), lines = [];
+  let text = "", errors = "";
+  app.stdout.on("data", (d) => { text += d; const all = text.split("\n"); text = all.pop(); lines.push(...all.map((l) => JSON.parse(l))); });
+  app.stderr.on("data", (d) => { errors += d; });
+  const until = async (find) => { for (const end = Date.now() + 15_000; Date.now() < end; await pause(20)) { const m = lines.find(find); if (m) return m; } assert.fail(`nothing came: ${JSON.stringify(lines)} ${errors}`); };
+  const tell = (message) => app.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  tell({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } } });
+  const hello = await until((m) => m.id === 1);
+  const close = () => new Promise((resolve) => { app.on("exit", resolve); app.stdin.end(); });
+  return { pid: app.pid, hello, tell, until, close, events: () => lines.filter((m) => m.method === "notifications/claude/channel") };
+}
 // Stands in for "claude agents --json".
 function fakeClaude(home, sessions) {
   install(join(home, "claude"), "claude", "@anthropic-ai/claude-code", `if (process.argv.slice(2).join(" ") === "agents --json") console.log(${JSON.stringify(JSON.stringify(sessions))})`);
@@ -85,14 +105,12 @@ function install(bin, name, npmPackage, code) { // as npm does on Windows, and a
 const thread = (id, more) => ({ id, cwd: "/work/app", preview: "", ephemeral: false, parentThreadId: null, status: { type: "idle" }, ...more });
 
 describe("session-talk", { concurrency: 4 }, () => {
-  test("a waiting session gets a message as soon as it is sent", async () => {
+  test("a message is read once, exactly as it was sent", async () => {
     const { talk, read } = setup();
     await talk(["join", "a"], A); await talk(["join", "b"], B);
-    const waiting = talk(["wait", "b", "--timeout", "20"], B);
-    await pause(900);
     const sent = await talk(["send", "b", '한글 "따옴표" $HOME', "--from", "a"], A);
-    assert.equal(sent.code, 0, sent.out); assert.doesNotMatch(sent.out, /not waiting/);
-    const got = await waiting;
+    assert.equal(sent.code, 0, sent.out); assert.match(sent.out, /b gets no notice.*in the window of b \(antigravity\)/);
+    const got = await read("b", B);
     assert.match(got.out, /#1 a to b, \d\d:\d\d:\d\d\n/); assert.ok(got.out.includes('| 한글 "따옴표" $HOME\n')); assert.equal(got.err, "");
     assert.match((await read("b", B)).out, /NO_MESSAGE/);
   });
@@ -114,7 +132,7 @@ describe("session-talk", { concurrency: 4 }, () => {
     await talk(["send", "all", "hi", "--from", "a"]);
     for (const n of ["b", "c"]) assert.match((await read(n)).out, /a to all/);
     for (const n of ["a", "b"]) assert.match((await read(n)).out, /NO_MESSAGE/);
-    assert.match((await talk(["wait", "d", "--room", "other", "--timeout", "0"])).out, /NO_MESSAGE/);
+    assert.match((await talk(["read", "d", "--room", "other"])).out, /NO_MESSAGE/);
   });
 
   test("the limit stops a conversation until the user extends it", async () => {
@@ -126,7 +144,7 @@ describe("session-talk", { concurrency: 4 }, () => {
     const more = await talk(["send", "b", "one more thing", "--from", "a", "--end"]);
     assert.equal(more.code, 2, "ending must not carry text past the limit"); assert.match(more.out, /only without text/);
     assert.equal((await talk(["send", "b", "--from", "a", "--end"])).code, 0);
-    assert.match((await read("b")).out, /\[END\][^]*Do not reply to it.*run wait again/);
+    assert.match((await read("b")).out, /\[END\][^]*Do not reply to it/);
     assert.equal((await talk(["send", "b", "4", "--from", "a"])).code, 2, "ending must not lift the limit");
     await talk(["extend", "1"]);
     assert.equal((await talk(["send", "b", "5", "--from", "a"])).code, 0);
@@ -213,8 +231,8 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.deepEqual(joins.map((r) => r.code), Array(6).fill(0), joins.map((r) => r.out + r.err).join());
     const sends = await Promise.all(Array.from({ length: 10 }, (_, i) => talk(["send", "b", `n${i}`, "--from", "a"])));
     assert.deepEqual(sends.map((r) => r.code), Array(10).fill(0));
-    const waits = await Promise.all([1, 2, 3].map(() => talk(["wait", "b", "--timeout", "0"])));
-    const seen = waits.flatMap((r) => r.out.match(/\| n\d/g) ?? []).sort();
+    const reads = await Promise.all([1, 2, 3].map(() => talk(["read", "b"])));
+    const seen = reads.flatMap((r) => r.out.match(/\| n\d/g) ?? []).sort();
     assert.deepEqual(seen, Array.from({ length: 10 }, (_, i) => `| n${i}`));
   });
 
@@ -229,35 +247,6 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.equal(code, 0, out);
   });
 
-  test("the newest wait gets the message, and only a running wait counts as waiting", async () => {
-    const { talk } = setup();
-    await talk(["join", "a"], A); await talk(["join", "b"], B);
-    assert.doesNotMatch((await talk(["who"])).out, /waiting/);
-    const first = talk(["wait", "b", "--timeout", "20"], B);
-    await pause(700);
-    const second = talk(["wait", "b", "--timeout", "20"], B);
-    assert.match((await first).out, /STOPPED/);
-    assert.match((await talk(["who"])).out, /b \(antigravity, waiting\)/);
-    await talk(["send", "b", "x", "--from", "a"], A);
-    assert.match((await second).out, /\| x/);
-    assert.doesNotMatch((await talk(["who"])).out, /waiting/);
-    assert.match((await talk(["send", "b", "y", "--from", "a"], A)).out, /b is not waiting now/);
-  });
-
-  test("a wait left behind by a closed window ends and takes no message", async () => {
-    const { home, talk, read } = setup();
-    await talk(["join", "a"], A); await talk(["join", "b"], B);
-    const code = `require("node:child_process").spawn(process.execPath, ${JSON.stringify([script, "wait", "b", "--timeout", "20"])},
-      { detached: true, stdio: "ignore", windowsHide: true }).unref(); setTimeout(() => {}, 1500);`;
-    const window = new Promise((resolve) => execFile(process.execPath, ["-e", code], { env: { ...clean, ...alone(home), ...B } }, resolve));
-    await pause(1100);
-    assert.match((await talk(["who"])).out, /b \(antigravity, waiting\)/);
-    await window; await pause(1200);
-    assert.doesNotMatch((await talk(["who"])).out, /waiting/);
-    assert.match((await talk(["send", "b", "still here", "--from", "a"], A)).out, /b is not waiting now/);
-    assert.match((await read("b", B)).out, /\| still here/);
-  });
-
   test("Codex is woken through its queue", async () => {
     const { home, talk, read } = setup(), codex = fakeCodex(home);
     const copy = join(home, "talk.mjs"); copyFileSync(script, copy); // each app has its own copy
@@ -266,27 +255,12 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.match(sent.out, /Put a notice in the queue of c/);
     const args = JSON.parse(readFileSync(codex.record, "utf8"));
     assert.deepEqual(args.slice(0, 4), ["queue", "--thread", C.CODEX_THREAD_ID, "--message"]);
-    assert.ok(args[4].includes(`node "${copy.replaceAll("\\", "/")}" wait c --room main`), args[4]); assert.ok(!args[4].includes("비밀"));
+    assert.ok(args[4].includes(`node "${copy.replaceAll("\\", "/")}" read c --room main`), args[4]); assert.ok(!args[4].includes("비밀"));
     assert.match((await read("c", C)).out, /\| 비밀 본문/);
     const none = await talk(["send", "c", "x", "--from", "a"], { ...A, PATH: home });
     assert.equal(none.code, 0); assert.match(none.out, /Could not wake c.*run "wake c" outside it/s);
     rmSync(codex.record);
     assert.match((await talk(["wake", "c"], { ...A, ...codex.env })).out, /Put a notice/); assert.ok(existsSync(codex.record));
-    assert.match((await talk(["wake", "a"], codex.env)).out, /not a Codex session/);
-  });
-
-  test("a notice goes out when a Codex wait was killed, and not when it takes the message", async () => {
-    const { home, talk } = setup(), codex = fakeCodex(home), env = { ...A, ...codex.env };
-    await talk(["join", "a"], A); await talk(["join", "c"], C);
-    const taking = talk(["wait", "c"], C);
-    await pause(900);
-    assert.doesNotMatch((await talk(["send", "c", "one", "--from", "a"], env)).out, /notice/);
-    assert.match((await taking).out, /\| one/); assert.equal(codex.notices(), 0);
-    const killed = spawn(process.execPath, [script, "wait", "c"], { env: { ...clean, ...alone(home), ...C }, stdio: "ignore" });
-    await pause(1200);
-    killed.kill();
-    assert.match((await talk(["who"])).out, /c \(codex, waiting\)/, "the killed wait still looks alive");
-    assert.match((await talk(["send", "c", "two", "--from", "a"], env)).out, /Put a notice/); assert.equal(codex.notices(), 1);
   });
 
   test("open Codex sessions are listed, and one of them can be invited", async () => {
@@ -334,6 +308,12 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.match((await talk(["send", "all", "hello", "--from", "a"], env)).out, /notice in the queue of c/);
   });
 
+  test("a copy from before 0.3.0 can still wake this one", async () => {
+    const { talk } = setup();
+    await talk(["join", "c"], C);
+    assert.match((await talk(["wait", "c", "--room", "main"], C)).out, /NO_MESSAGE/);
+  });
+
   test("the end of one conversation does not hide a request from someone else", async () => {
     const { talk, read } = setup();
     for (const n of ["a", "b", "c"]) await talk(["join", n]);
@@ -346,22 +326,44 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.doesNotMatch((await read("c")).out, /conversation with|Do not reply/);
   });
 
-  test("a session stays reachable after a conversation has ended, and gets the next message once", async () => {
-    const { talk, read } = setup();
-    await talk(["join", "a"], A); await talk(["join", "b"], B);
-    const first = talk(["wait", "b"], B); // no time limit
-    await pause(900);
-    assert.match((await talk(["send", "b", "--from", "a", "--end"], A)).out, /over\. Then run wait again/);
-    assert.match((await first).out, /The conversation is over.*Then run wait again/s);
-    const second = talk(["wait", "b"], B);
-    await pause(900);
-    await talk(["send", "b", "a new request", "--from", "a"], A);
-    assert.match((await second).out, /\| a new request\n.*run wait again/s);
-    await talk(["send", "b", "while b is busy", "--from", "a"], A);
-    assert.match((await talk(["wait", "b"], B)).out, /\| while b is busy/);
-    assert.match((await read("b", B)).out, /NO_MESSAGE.*run wait again/);
-    await talk(["join", "c"], C); await talk(["send", "c", "--from", "a", "--end"], A);
-    assert.match((await talk(["wait", "c"], C)).out, /The conversation is over.*The next message starts a new one/s);
+  test("Claude Code gets a notice through its channel when the user has turned that on", async () => {
+    const { home, talk, read } = setup(), window = await claudeWindow(home, "--dangerously-load-development-channels", "plugin:session-talk@session-talk");
+    const env = fakeClaude(home, [{ pid: window.pid, sessionId: "session-a", cwd: home, startedAt: 0 }]), a = { ...A, ...env }, b = { ...B, ...env };
+    assert.deepEqual(window.hello.result.capabilities, { experimental: { "claude/channel": {} } }); assert.equal(window.hello.result.protocolVersion, "2025-06-18");
+    window.tell({ method: "notifications/initialized" }); window.tell({ id: 2, method: "ping" }); window.tell({ id: 3, method: "tools/list" });
+    assert.deepEqual((await window.until((m) => m.id === 2)).result, {}); assert.equal((await window.until((m) => m.id === 3)).error.code, -32601);
+
+    assert.match((await talk(["join", "a"], a)).out, /starts a turn here by itself/); assert.equal(window.events().length, 0, "asking is not a notice");
+    assert.match((await talk(["join", "b"], b)).out, /does not start a turn here/);
+    assert.match((await talk(["send", "a", "비밀 본문", "--from", "b"], b)).out, /Passed a notice to a, which starts a turn/);
+    const { content, meta } = (await window.until((m) => m.method)).params;
+    assert.deepEqual(meta, { room: "main", name: "a" }); assert.doesNotMatch(content, /비밀/);
+    assert.ok(content.includes(`node "${script.replaceAll("\\", "/")}" read a --room main`), content);
+    assert.match((await read("a", a)).out, /\| 비밀 본문/);
+
+    const end = (await talk(["send", "b", "--from", "a", "--end"], a)).out;
+    assert.match(end, /b sees this the next time/); assert.doesNotMatch(end, /Tell the user/);
+    await talk(["send", "a", "--from", "b", "--end"], b); await talk(["send", "a", "a new request", "--from", "b"], b);
+    assert.equal(window.events().length, 3, "the end of a conversation does not stop the notices");
+    assert.match((await talk(["wake", "a"], b)).out, /Passed a notice/);
+    assert.match((await talk(["who"], b)).out, /^a \(claude-code, last seen [\d:]+\)\nb \(antigravity, last seen [\d:]+\), reads messages only when its user asks$/m);
+
+    assert.equal(await window.close(), 0, "the channel ends with its Claude Code");
+    const late = await talk(["send", "a", "x", "--from", "b"], b);
+    assert.equal(late.code, 0); assert.match(late.out, /a gets no notice/);
+  });
+
+  test("everything works without the channel, only the notice is missing", async () => {
+    const { home, talk, read } = setup(), window = await claudeWindow(home);
+    const env = fakeClaude(home, [{ pid: window.pid, sessionId: "session-a", cwd: home, startedAt: 0 }]), a = { ...A, ...env }, b = { ...B, ...env };
+    assert.match((await talk(["join", "a"], a)).out, /does not start a turn here.*--dangerously-load-development-channels plugin:session-talk@session-talk/); await talk(["join", "b"], b);
+    const sent = await talk(["send", "a", "hello", "--from", "b"], b);
+    assert.equal(sent.code, 0); assert.match(sent.out, /a gets no notice.*say "read your session-talk messages" in the window of a \(claude-code\)/); assert.equal(window.events().length, 0);
+    assert.match((await talk(["who"], b)).out, /a \(claude-code, .*\), reads messages only when its user asks/);
+    assert.match((await read("a", a)).out, /\| hello/);
+    await window.close();
+    const hidden = await talk(["send", "a", "x", "--from", "b"], B); // as in a sandbox, where claude does not run
+    assert.equal(hidden.code, 0); assert.match(hidden.out, /Could not wake a.*run "wake a" outside it/);
   });
 
   test("open Claude Code sessions are listed with their titles, and a closed one is marked", async () => {
@@ -371,35 +373,16 @@ describe("session-talk", { concurrency: 4 }, () => {
     const { out } = await talk(["sessions"], { ...A, ...env });
     assert.match(out, /^other \(claude-code\) "designer"\n .*, working\n/); assert.doesNotMatch(out, /session-a|saved/); assert.match(out, /Cannot ask Codex/);
     const who = (await talk(["who"], { ...A, ...env })).out;
-    assert.match(who, /a \(claude-code, last seen [\d:]+\)\n/); assert.match(who, /gone \(claude-code, .*, session not open\)/);
+    assert.match(who, /a \(claude-code, last seen [\d:]+\), reads messages only/); assert.match(who, /gone \(claude-code, .*, session not open\)/);
     assert.match((await talk(["send", "gone", "x", "--from", "a"], { ...A, ...env })).out, /NOT OPEN/);
     assert.match((await talk(["join", "gone"], { ...A, ...env })).out, /session not open\).*add --take/);
     assert.doesNotMatch((await talk(["who"], { CLAUDE_CODE_SESSION_ID: "unlisted", ...env })).out, /not open/, "a list without this session is not complete");
-  });
-
-  test("a wait ends when its Claude Code is gone, even if the shell in between is not", async () => {
-    const { home, talk } = setup(), app = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-    const env = { ...A, ...fakeClaude(home, [{ pid: app.pid, sessionId: "session-a", cwd: home, startedAt: 0 }]) };
-    await talk(["join", "a"], env); await talk(["join", "b"], B);
-    const waiting = talk(["wait", "a"], env);
-    await pause(1200);
-    assert.match((await talk(["who"])).out, /a \(claude-code, waiting\)/);
-    app.kill();
-    assert.equal((await waiting).out, "");
-    assert.match((await talk(["send", "a", "x", "--from", "b"], B)).out, /a is not waiting now/);
   });
 
   test("codex is found in its own folder when the PATH does not have it", { skip: process.platform === "win32" && "needs a real codex.exe" }, async () => {
     const { home, talk } = setup(), codex = fakeCodex(home, undefined, join(home, "packages", "standalone", "current", "bin"));
     await talk(["join", "a"], A); await talk(["join", "c"], C);
     assert.match((await talk(["send", "c", "x", "--from", "a"], { ...A, PATH: home })).out, /Put a notice/); assert.equal(codex.notices(), 1);
-  });
-
-  test("a wait in Codex ends within its turn", async () => {
-    const { talk } = setup();
-    await talk(["join", "c"], C);
-    const start = Date.now(), { out } = await talk(["wait", "c"], C);
-    assert.match(out, /NO_MESSAGE.*End the turn/); assert.ok(Date.now() - start < 9000);
   });
 
   test("by default the data is in a private folder under the home folder", async () => {
@@ -412,7 +395,7 @@ describe("session-talk", { concurrency: 4 }, () => {
 
   test("mistakes are explained", async () => {
     const { home, talk } = setup();
-    assert.match((await talk(["wait", "ghost"])).out, /Run join first/);
+    assert.match((await talk(["read", "ghost"])).out, /Run join first/);
     assert.match((await talk(["join", "all"])).out, /everyone/);
     for (const bad of ["a b; rm", "", "$(x)", "x".repeat(41)]) assert.match((await talk(["join", bad])).out, /letters, digits/);
     assert.match((await talk(["toString"])).out, /no command/);
