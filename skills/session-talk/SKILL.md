@@ -11,6 +11,8 @@ Joining lasts until this session leaves or closes. A conversation is shorter: `-
 
 **Never wait or poll for messages.** Do not start a background command, a loop or a timer that looks for them. The sender notifies a session that can be notified, and the output of `join` says whether this one can (step 4). `TALK listen` is not such a command: it sleeps and looks at nothing until a sender wakes it.
 
+In Claude Code, a session that starts with `/clear` keeps the names that its window had, in every room. If this session was told so at its start, do not join again. It does not know what was said before, so read `TALK log` before you answer something that builds on it.
+
 If the user names a room, add `--room <name>` to **every** command below. Without it, commands use the room `main`.
 
 ## In a project where it is on
@@ -30,7 +32,7 @@ To let sessions of several folders share one room, for example a front end and a
 These are for a request to talk to a certain session.
 
 
-1. **Join.** `TALK join <name>`. Use the name the user gave. Otherwise use `claude`, `codex` or `agy`, and add a number if it is taken. Use `--take` only when the user says the other session is gone, or when the output marks it `session not open`. The output lists who else is in the room and whether messages are already here. If it shows the wrong app for this session, add `--app claude-code`, `codex` or `antigravity` to every command.
+1. **Join.** `TALK join <name>`. Use the name the user gave. Otherwise use `claude`, `codex` or `agy`, and add a number if it is taken. Use `--take` only when the user says the other session is gone, or when the output marks it `session not open`. The output lists who else is in the room and whether messages are already here. If it says that another session had the name before, answer only the messages that still matter. If it shows the wrong app for this session, add `--app claude-code`, `codex` or `antigravity` to every command.
    - `Cannot use ... talk.db` means that a sandbox blocks the data folder. Request approval to run the command outside the sandbox. If that is refused, tell the user to reopen this app with `--add-dir` and the path of `~/.session-talk`.
 2. **Find the session**, if the one the user wants is not in the room or is marked `session not open`. `TALK sessions` lists the open Codex and Claude Code sessions with their title, folder and start time. If exactly one fits what the user said, for example its title, use it and tell the user which one it is. Otherwise show the list and let the user choose. Send the message first (step 3), then ask that session to join. It reads the message after joining.
    - **Codex:** run `TALK invite <session id> --as <name>`. Add `--take` if the name belongs to a session that is not open. `Cannot ask Codex` usually means that a sandbox blocks this. Request approval to run the command outside it.

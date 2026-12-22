@@ -288,6 +288,7 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.match(out, /0002 \(codex\)\n  \/work\/app, .*, waiting for its user\n  No message yet/); assert.doesNotMatch(out, /0003|0004/);
     assert.match((await talk(["who"], env)).out, /codex \(codex, .*, session not open\)/);
     assert.match((await talk(["send", "codex", "please review", "--from", "a"], env)).out, /NOT OPEN.*invite <session id> --as codex --take/);
+    assert.equal(codex.notices(), 0, "nobody knows when a closed session would run a notice");
 
     const invite = (n, ...more) => talk(["invite", id(n), ...more], env);
     assert.match((await invite(1)).out, /--as/); assert.match((await invite(9, "--as", "x")).out, /No open Codex session/);
@@ -443,6 +444,112 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.match((await start("s3", [{ pid: 1, sessionId: "s2" }])).systemMessage, /"claude"/);
     // The process that runs the hook is this one, and it still stands in the list with the session before.
     assert.match((await start("s4", [{ pid: process.pid, sessionId: "s3" }, { pid: 1, sessionId: "s2" }], "clear")).systemMessage, /"claude"/);
+  });
+
+  // Claude Code runs both hooks from the same process, one after the other. Here that process is this one.
+  const clear = async (home, from, to, cwd = home) => {
+    assert.deepEqual(await hook(home, "claude-code", "SessionEnd", { session_id: from, cwd, reason: "clear" }), {});
+    return hook(home, "claude-code", "SessionStart", { session_id: to, cwd, source: "clear" });
+  };
+  const S = (id) => ({ CLAUDE_CODE_SESSION_ID: id });
+
+  test("after /clear, the window keeps its names and its unread messages", async () => {
+    const { home, talk, sql } = setup();
+    assert.deepEqual(await clear(home, "s0", "s1"), {}); assert.equal(existsSync(join(home, "talk.db")), false);
+    await talk(["join", "claude2"], S("s1")); await talk(["join", "api", "--room", "two"], S("s1")); await talk(["join", "b"], B);
+    await talk(["send", "claude2", "read before", "--from", "b"], B); await talk(["read", "claude2"], S("s1")); await talk(["send", "claude2", "not read yet", "--from", "b"], B);
+    assert.deepEqual(await clear(home, "elsewhere", "s9"), {}, "a window that is in no room");
+
+    const { hookSpecificOutput: { additionalContext: text }, systemMessage } = await clear(home, "s1", "s2");
+    assert.match(text, /taken its place: "claude2" in the room "main" \(1 unread\), "api" in the room "two"\./); assert.match(text, /talk\.mjs" listen/); assert.doesNotMatch(text, /not read yet/);
+    assert.match(systemMessage, /still "claude2" in the room "main", "api" in the room "two"/);
+    assert.equal((await talk(["read", "claude2"], S("s1"))).code, 4);
+    const { out } = await talk(["read", "claude2"], S("s2")); assert.match(out, /\| not read yet/); assert.doesNotMatch(out, /read before/);
+    assert.match((await clear(home, "s2", "s3")).systemMessage, /"claude2"/, "and again");
+
+    const start = () => hook(home, "claude-code", "SessionStart", { session_id: "s4", cwd: home, source: "clear" }), end = (reason) => hook(home, "claude-code", "SessionEnd", { session_id: "s3", reason });
+    assert.deepEqual(await start(), {}, "each /clear counts once"); await end("other"); assert.deepEqual(await start(), {}, "a closed window is not followed by another");
+    await end("clear"); sql("UPDATE handover SET pid=pid+1"); assert.deepEqual(await start(), {}, "another window");
+    await end("clear"); sql("UPDATE handover SET at=at-61000"); assert.deepEqual(await start(), {}, "a process that got the same id later");
+    await end("clear"); assert.deepEqual(await clear(home, "stranger", "s9"), {}, "or at once, and with a session that is in no room");
+    assert.equal((await talk(["read", "claude2"], S("s3"))).code, 0);
+  });
+
+  test("a listen from before /clear goes on for the new session", async () => {
+    const { home, talk } = setup(), bell = (id) => join(home, `${id}.listen`);
+    await talk(["join", "a"], S("s1")); await talk(["join", "b"], B);
+    let over = false;
+    const listening = talk(["listen"], S("s1")).then((r) => { over = true; return r; });
+    for (let i = 0; !existsSync(bell("s1")); i++) { assert.ok(i < 500); await pause(20); } await pause(300);
+    for (const [from, to] of [["s1", "s2"], ["s2", "s3"]]) {
+      // Another session asks at every moment whether this one listens.
+      const asking = setInterval(() => { try { writeFileSync(bell(from), "?", { flag: "r+" }); } catch { /* not there */ } }, 1);
+      const text = (await clear(home, from, to)).hookSpecificOutput.additionalContext;
+      assert.match(text, /still runs in this window\. When a notification says that it has completed, a message has arrived/); assert.doesNotMatch(text, /listen {3}\(/);
+      assert.equal(existsSync(bell(from)), false); assert.equal(existsSync(bell(to)), true); assert.equal(over, false, "its end would start a turn");
+      clearInterval(asking); await pause(300);
+    }
+    assert.match((await talk(["listen"], S("s3"))).out, /Already listening/);
+    assert.match((await talk(["send", "a", "hello", "--from", "b"], B)).out, /Passed a notice to a, which starts a turn there/);
+    assert.match((await listening).out, /this session is "a":\n#1 b to a.*\n\| hello/);
+    // The old session, resumed in another window, keeps out of the messages of the new one.
+    await talk(["send", "a", "not for s1", "--from", "b"], B); const resumed = await talk(["listen"], S("s1"));
+    assert.equal(resumed.code, 1); assert.match(resumed.out, /passed its names on/); assert.match((await talk(["read", "a"], S("s3"))).out, /\| not for s1/);
+    const late = talk(["listen"], S("s3")); for (let i = 0; !existsSync(bell("s3")); i++) { assert.ok(i < 500); await pause(20); } await pause(300);
+    await talk(["send", "a", "again", "--from", "b"], B); assert.match((await late).out, /\| again/);
+    // One that ended with the old session leaves its file behind.
+    writeFileSync(bell("s3"), "1"); assert.match((await clear(home, "s3", "s4")).hookSpecificOutput.additionalContext, /mjs" listen {3}\(/);
+    assert.equal(existsSync(bell("s3")), false); assert.equal(existsSync(bell("s4")), false);
+  });
+
+  test("in a project, /clear keeps the name, and a new session gets no messages of an old one", async () => {
+    const { home, talk } = setup(), app = project(home, "app"), room = ["--room", "app"];
+    await talk(["on", app]);
+    const start = (id, open) => hook(home, "claude-code", "SessionStart", { session_id: id, cwd: app, source: "startup" }, fakeClaude(home, open));
+    await start("s1", []); assert.match((await start("s2", [{ pid: 1, sessionId: "s1" }])).systemMessage, /"claude2"/);
+    await talk(["join", "x"], S("s2"));
+    const cleared = await clear(home, "s2", "s3", app);
+    assert.match(cleared.systemMessage, /^session-talk: this session is "claude2" in the room "app".* Also, after \/clear, this window is still "x" in the room "main"\.$/);
+    assert.match(cleared.hookSpecificOutput.additionalContext, /switched on session-talk for this project[^]*"x" in the room "main"/);
+
+    await talk(["join", "b", ...room], B);
+    for (const name of ["claude", "claude2", "codex"]) await talk(["send", name, "for the session of then", "--from", "b", ...room], B);
+    const fresh = await start("s4", [{ pid: 1, sessionId: "s3" }]);
+    assert.match(fresh.systemMessage, /"claude" in/); assert.match(fresh.hookSpecificOutput.additionalContext, /name "claude" before did not read 1 message, from #1 on\..* log --room app --last 3$/m);
+    assert.match((await talk(["read", "claude", ...room], S("s4"))).out, /NO_MESSAGE/); assert.match((await talk(["read", "claude2", ...room], S("s3"))).out, /of then/);
+    await hook(home, "codex", "SessionStart", { session_id: C.CODEX_THREAD_ID, cwd: app, source: "startup" });
+    assert.match((await talk(["read", "codex", ...room], C)).out, /of then/, "nobody had this name yet");
+
+    await talk(["leave", "claude2", ...room], S("s3")); await talk(["leave", "x"], S("s3"));
+    assert.deepEqual(await clear(home, "s3", "s5", app), {}, "one that was told to leave stays out");
+  });
+
+  test("a starting session does not take the name of a window where /clear is under way", async () => {
+    const { home, talk, sql } = setup(), app = project(home, "app");
+    await talk(["on", app]); await talk(["leave", "claude", "--room", "app"]);
+    const start = (id, env) => hook(home, "claude-code", "SessionStart", { session_id: id, cwd: app, source: "startup" }, env);
+    assert.match((await start("s1", fakeClaude(home, []))).systemMessage, /"claude"/);
+    // The list comes from the moment before, and the name changes hands while it is on its way.
+    const late = `const { DatabaseSync } = require("node:sqlite"), db = new DatabaseSync(${JSON.stringify(join(home, "talk.db"))}); db.exec("PRAGMA busy_timeout=5000; UPDATE member SET session='s2' WHERE session='s1'"); console.log("[]");`;
+    install(join(home, "slow"), "claude", "@anthropic-ai/claude-code", late);
+    assert.match((await start("x1", { PATH: join(home, "slow") })).systemMessage, /"claude2"/);
+    // Claude Code still lists the session from before /clear.
+    await clear(home, "s2", "s3", app);
+    assert.match((await start("x2", fakeClaude(home, [{ pid: 1, sessionId: "s2" }, { pid: 2, sessionId: "x1" }]))).systemMessage, /"claude3"/);
+    assert.equal((await talk(["read", "claude", "--room", "app"], S("s3"))).code, 0);
+    // The old session has ended, and the new one has not started yet. The /clear before that is long ago.
+    sql("UPDATE handover SET at=at-61000");
+    await hook(home, "claude-code", "SessionEnd", { session_id: "s3", cwd: app, reason: "clear" });
+    assert.match((await start("x3", fakeClaude(home, [{ pid: 2, sessionId: "x1" }, { pid: 3, sessionId: "x2" }]))).systemMessage, /"claude4"/);
+    assert.match((await hook(home, "claude-code", "SessionStart", { session_id: "s4", cwd: app, source: "clear" })).systemMessage, /this session is "claude" in/);
+  });
+
+  test("who takes over a name hears that its messages may be for another session", async () => {
+    const { talk } = setup();
+    await talk(["join", "a"], A); await talk(["send", "b", "x", "--from", "a"], A);
+    assert.doesNotMatch((await talk(["join", "b"], B)).out, /Another session/); await talk(["send", "b", "y", "--from", "a"], A);
+    assert.doesNotMatch((await talk(["join", "b"], B)).out, /Another session/);
+    assert.match((await talk(["join", "b", "--take"], C)).out, /2 messages are already here for you\. .*Another session had the name "b" before, and they may be meant for that one/);
   });
 
   test("Antigravity sleeps until a message arrives, and is reminded to", async () => {

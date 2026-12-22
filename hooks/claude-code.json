@@ -6,6 +6,14 @@
           { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/session-talk/scripts/talk.mjs", "start", "--app", "claude-code"], "timeout": 20 }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "clear",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/session-talk/scripts/talk.mjs", "end", "--app", "claude-code"], "timeout": 10 }
+        ]
+      }
     ]
   }
 }
