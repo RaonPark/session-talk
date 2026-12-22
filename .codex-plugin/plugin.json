@@ -1,6 +1,6 @@
 {
   "name": "session-talk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Let AI coding sessions that are already open on one computer talk to each other: Claude Code, Codex and Antigravity share one local SQLite file.",
   "author": {
     "name": "RaonPark",
@@ -17,6 +17,7 @@
     "sqlite"
   ],
   "skills": "./skills/",
+  "hooks": "./hooks/codex.json",
   "interface": {
     "displayName": "Session Talk",
     "shortDescription": "Messages between open AI coding sessions",
