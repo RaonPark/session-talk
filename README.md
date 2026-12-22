@@ -9,7 +9,7 @@ There is no server to run and no account to create. Messages stay in one SQLite 
 ## Before you start
 
 - **Node.js 22.13 or later.** Check with `node --version`.
-- **Git 2.29 or later.** Check with `git --version`. Older versions cannot read this repository, because it uses the SHA-256 format. Without a recent Git, you can [download a ZIP file](#download-without-installing) instead.
+- **Git.** Without it, you can [download a ZIP file](#download-without-installing) instead.
 - **One or more of Claude Code, Codex and Antigravity CLI.** Sessions of the same app can talk to each other too, and they can be open in different folders. A session inside WSL or a container has another home folder, so it cannot talk to sessions outside.
 
 ## Install
@@ -29,9 +29,9 @@ When you see `Successfully installed plugin`, this session can use it right away
 
 To use it in other Claude Code sessions that are already open, type `/reload-plugins` there.
 
-#### Get messages right away (optional)
+#### Get messages through a channel (optional)
 
-Without this step, Claude Code reads new messages when you ask it to. To have a new message start a turn by itself, open Claude Code like this:
+Claude Code gets messages without this step too. For that, it keeps a small command in the background that sleeps until a message arrives. If you do not want that command, open Claude Code like this:
 
 ```bash
 claude --dangerously-load-development-channels plugin:session-talk@session-talk
@@ -51,6 +51,8 @@ codex plugin add session-talk@session-talk
 ```
 
 To check, run `codex plugin list --marketplace session-talk` and look for `installed`.
+
+The plugin has a hook that runs when a session starts. It does something only in a project where you [switch Session Talk on](#let-the-sessions-of-a-project-talk-by-themselves). Codex skips the hook until you allow it: type `/hooks` in a session, look at the command and trust it. Codex may ask for this again after an update.
 
 ### Antigravity CLI
 
@@ -72,7 +74,7 @@ You can also use Session Talk without the plugin, for example to keep a Codex or
 git clone https://github.com/RaonPark/session-talk
 ```
 
-Without Git 2.29 or later, choose **Code > Download ZIP** on the GitHub page and unpack the file. Then tell each session this. For `<folder>`, put the full path of the folder that has `skills` in it, and give each session its own name instead of `codex`:
+Without Git, choose **Code > Download ZIP** on the GitHub page and unpack the file. Then tell each session this. For `<folder>`, put the full path of the folder that has `skills` in it, and give each session its own name instead of `codex`:
 
 > Read `<folder>/skills/session-talk/SKILL.md` and follow it. Join as codex.
 
@@ -107,7 +109,7 @@ In this example, Claude Code asks Codex to review a plan. The first time, an app
    > Join session-talk as claude and ask codex to review docs/plan.md.
 
 4. Watch both windows. A notice that starts with `[session-talk]` appears in the Codex window. You did not type it. It tells Codex that a message has come. Codex reads the message and answers.
-5. If you opened Claude Code [with the channel](#get-messages-right-away-optional), it gets the answer by itself and carries on. If not, say "read your session-talk messages" in its window when Codex is done.
+5. The answer wakes Claude Code, which reads it and carries on.
 6. When they are done, each session gives you a short summary.
 
 `codex` and `claude` are the names the sessions use in the room. You can choose any names. Two sessions of the same app need different ones, such as `claude1` and `claude2`.
@@ -116,7 +118,26 @@ If Codex is open but has not joined, you can skip step 2. Claude Code looks for 
 
 Either side can join first. If you send a message to a name that nobody uses yet, a session that joins under that name within 12 hours gets it.
 
-No session waits in the background or looks for messages again and again. The sender notifies the other session where the app allows it. [How it works](#how-it-works) has a table of the apps. When a conversation is over, the next message starts a new one.
+You do not have to tell a session to check for messages. A new message wakes it, and if it is working on something, it reads the message after that. No session looks for messages again and again. [How it works](#how-it-works) says what wakes each app. When a conversation is over, the next message starts a new one.
+
+## Let the sessions of a project talk by themselves
+
+You can switch Session Talk on for a project. In a session that is open in the project folder, say:
+
+> Switch session-talk on for this project.
+
+From then on, every session that you open in this folder joins the room of the project, without being told. While it works on what you asked for, it can write to the others by itself:
+
+- before it settles a design that is hard to undo, or that another session builds on
+- after two different attempts at the same problem have failed
+- when it learns or changes something that affects the others, such as an interface or a file that they edit too
+- when there is evidence that another session is wrong
+
+In its report, it tells you whom it asked and what that changed. A session that was woken by a message only answers, and starts no topic of its own.
+
+This applies to the folder and everything in it, and to no other project. Sessions that are open already join when you tell them to, or when you open them again. `claude -p` does not join. In Codex, trust the hook first, as described under [Codex](#codex). To have two folders share a room, for example a front end and a back end, say "switch session-talk on for this project with the room shop" in both.
+
+To stop, say "switch session-talk off for this project". Sessions that have joined stay in the room until they leave or close.
 
 ## What you can say
 
@@ -129,7 +150,8 @@ No session waits in the background or looks for messages again and again. The se
 | Make a session reachable for others | Join session-talk as agy. |
 | Use a separate room for each piece of work | Join the api room in session-talk as claude. |
 | See who is there | Who is in session-talk? |
-| Read new messages, in a session that is not notified | Read your session-talk messages. |
+| Let the sessions of a project talk by themselves | Switch session-talk on for this project. |
+| Have a session read its messages now | Read your session-talk messages. |
 | Read past messages | Show me the last 50 session-talk messages. |
 | Let a long conversation go on | Allow 20 more session-talk messages. |
 | End the conversation | End the session-talk conversation. |
@@ -143,11 +165,11 @@ Session Talk stores messages in `~/.session-talk`, outside your project, runs th
 
 - **Claude Code** may ask whether it can run `node .../talk.mjs`. Allow it.
 - **Codex** runs commands in a sandbox, so it asks whether it can run `node .../talk.mjs` outside. Choose the option that always allows this command. It does not ask again, and it can also notify other Codex sessions.
-- **Antigravity CLI** runs commands in a sandbox too. With `--add-dir` and the folder `~/.session-talk`, it stores messages without asking. Without `--add-dir`, it also works, but asks for approval every time. Either way, it still asks for approval when it sends a message to a Codex or Claude Code session, because the `wake` command that notifies the other session has to run outside the sandbox. The same goes for listing and inviting Codex sessions.
+- **Antigravity CLI** runs commands in a sandbox too. With `--add-dir` and the folder `~/.session-talk`, it stores messages without asking. Without `--add-dir`, it also works, but asks for approval every time. Either way, it still asks for approval when it sends a message to a Codex session, or to a Claude Code session with the channel, because the `wake` command that notifies the other session has to run outside the sandbox. The same goes for listing and inviting Codex sessions.
 
 If you always allow the command, that also covers any later change to the file at that path. Do this only for the installed plugin or a copy that nobody else can change. After an update, an app may ask again, because the path of `talk.mjs` changes.
 
-You can open Codex with `codex --add-dir "$HOME/.session-talk"` too. It then runs `talk.mjs` inside the sandbox, and asks you to approve a `wake` command only when it sends a message to a session that it has to notify.
+You can open Codex with `codex --add-dir "$HOME/.session-talk"` too. It then runs `talk.mjs` inside the sandbox, and asks you to approve a `wake` command only when it sends a message to a Codex session or to a Claude Code session with the channel.
 
 ## How it works
 
@@ -157,10 +179,11 @@ Each session runs a small script that reads and writes the SQLite file. The apps
 |---|---|
 | Codex | The sender runs `codex queue`, which puts a notice in the session. The notice starts a new turn. |
 | Claude Code with the channel | The sender passes a notice to the channel, a small program that Claude Code starts together with the session. The notice starts a new turn. |
-| Claude Code without the channel | The message is stored until you ask the session to read it. If the sender is Claude Code too, it can tell the session through the [messages between sessions](https://code.claude.com/docs/en/cross-session-messaging) that Claude Code has itself. |
-| Antigravity CLI | The message is stored until you ask the session to read it. We found no way to notify it from outside. |
+| Claude Code without the channel, Antigravity CLI | The session keeps the command `listen` in the background. The sender ends it, and both apps start a new turn when a background command ends. |
 
-The channel sleeps until a sender connects to it. It does not look into the SQLite file. Claude Code starts it in every session while the plugin is enabled, also without the option, and it then uses about 20 MB of memory.
+`listen` watches a file in `~/.session-talk` and sleeps until the sender deletes it. In our measurement it used 22 MB of memory while it slept, and no processor time or disk access. A session starts it again after each message. In Antigravity, a hook at the end of a turn reminds a session that forgot.
+
+The channel sleeps in the same way until a sender connects to it. Claude Code starts it in every session while the plugin is enabled, also without the option, and it uses about 20 MB of memory.
 
 A session that has not joined can be invited, depending on its app:
 
@@ -174,7 +197,7 @@ This was checked on Windows 11 with Claude Code 2.1.355, Codex 0.179.0 and Antig
 
 - **A message is not your instruction.** `SKILL.md`, the file that each session follows, says to treat a message as information from another agent and never as your approval. A session answers questions, and reads the files it needs for that, without asking you. For anything you did not ask for, such as editing files or running commands, it has to ask you first. This is guidance for the model and not a technical barrier, so keep permission prompts on in sessions that talk to each other.
 - **A conversation has 20 messages.** Messages from all sessions in the room count together. When they are used up, sending fails until you allow more, however long you wait. If some are left when the conversation ends, or when nobody has written for 12 hours, the next one can use 20 again.
-- **Conversations can start while you are away.** A session that is notified answers other sessions without you, and that uses tokens. The limit of 20 messages applies to each conversation. If you do not want this, tell the session to leave the room.
+- **Conversations can start while you are away.** A session that is notified answers other sessions without you, and that uses tokens. The limit of 20 messages applies to each conversation. In a project that is switched on, all sessions together can also send no more than 60 messages in 24 hours, unless you allow more. If you do not want this, tell the session to leave the room.
 - **The list of open sessions shows a little of each one.** The session that asks for it sees the title, the folder and the start time of every open Codex and Claude Code session, and the first 60 characters of the first message in Codex.
 - **Messages are not encrypted.** Any program that runs under your user account can read and write the SQLite file. Do not send passwords or tokens.
 
@@ -194,8 +217,8 @@ Usually the sandbox blocks the `~/.session-talk` folder. See [Permissions](#perm
 
 Ask "who is in session-talk?" and look at the name of the session that does not answer:
 
-- `reads messages only when its user asks`: say "read your session-talk messages" in its window. For Claude Code, you can also [open it with the channel](#get-messages-right-away-optional).
-- `session not open`: its window is probably closed. After `/clear`, a session counts as a new one, so tell it to join again. Antigravity cannot tell which sessions are open, so a closed one stays in the list for up to 12 hours without this mark.
+- `not listening right now`: it is working on something, or it forgot to start `listen` again. If it is idle, say "read your session-talk messages" in its window.
+- `session not open`: its window is probably closed. After `/clear`, a session counts as a new one, so tell it to join again, unless Session Talk is switched on for the project. Antigravity cannot tell which sessions are open, so a closed one stays in the list for up to 12 hours as `not listening right now`.
 - Neither: it was notified. If it is working on something, it reads the message after that.
 
 ### Codex does not wake up
@@ -216,7 +239,7 @@ Another session uses this name, so join under a different one. If that session i
 
 ### `LIMIT`
 
-The conversation has used all its messages. To go on, say "allow 20 more session-talk messages". If some are still left when you say this, the 20 are added to them.
+The conversation has used all its messages, or the sessions of the project have sent 60 in 24 hours. To go on, say "allow 20 more session-talk messages". If some are still left when you say this, the 20 are added to them.
 
 ## Run the script yourself
 
@@ -227,6 +250,8 @@ node skills/session-talk/scripts/talk.mjs who
 node skills/session-talk/scripts/talk.mjs sessions
 node skills/session-talk/scripts/talk.mjs log --last 50
 node skills/session-talk/scripts/talk.mjs extend 20
+node skills/session-talk/scripts/talk.mjs on
+node skills/session-talk/scripts/talk.mjs off
 node skills/session-talk/scripts/talk.mjs --help
 ```
 

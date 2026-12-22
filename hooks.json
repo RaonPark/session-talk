@@ -1,0 +1,10 @@
+{
+  "session-talk": {
+    "SessionStart": [
+      { "type": "command", "command": "node skills/session-talk/scripts/talk.mjs start --app antigravity", "timeout": 20 }
+    ],
+    "Stop": [
+      { "type": "command", "command": "node skills/session-talk/scripts/talk.mjs stop --app antigravity", "timeout": 10 }
+    ]
+  }
+}

@@ -8,8 +8,8 @@ import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../skills/session-talk/scripts/talk.mjs", import.meta.url));
-const homes = [];
-after(() => { for (const home of homes) rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
+const homes = [], windows = [];
+after(() => { for (const app of windows) app.kill(); for (const home of homes) rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CODEX|ANTIGRAVITY|CLAUDE)/i.test(k)));
 
 // Keeps the real apps and the real home folder out of the tests.
@@ -29,6 +29,20 @@ function setup() {
   const sql = (text) => { const db = new DatabaseSync(join(home, "talk.db")); db.exec(text); db.close(); };
   return { home, talk, age, sql, read: (name, env) => talk(["read", name], env) };
 }
+const root = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
+// Runs a hook with the command from the file that the manifest of that app names, and returns its answer.
+function hook(home, app, event, input, env = {}) {
+  const file = { "claude-code": "hooks/claude-code.json", codex: "hooks/codex.json", antigravity: "hooks.json" }[app];
+  const all = JSON.parse(readFileSync(join(root, file), "utf8")), entry = app === "antigravity" ? all["session-talk"][event][0] : all.hooks[event][0].hooks[0];
+  const fill = (text) => text.replace(/\$\{(CLAUDE_)?PLUGIN_ROOT\}/, root), options = { cwd: app === "antigravity" ? root : home, env: { ...clean, ...alone(home), ...env }, windowsHide: true };
+  const child = entry.args ? spawn(process.execPath, entry.args.map(fill), options)
+    : spawn(fill(entry.command).replace(/^node /, `"${process.execPath}" `), { ...options, shell: process.platform === "win32" ? process.env.ComSpec : "/bin/sh" });
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; });
+  child.stdin.end(JSON.stringify(input));
+  return new Promise((done) => child.on("close", (code) => { assert.equal(code, 0); done(JSON.parse(out)); }));
+}
+function project(home, name) { const folder = join(home, name); mkdirSync(join(folder, ".git"), { recursive: true }); mkdirSync(join(folder, "src")); return folder; }
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const A = { CLAUDE_CODE_SESSION_ID: "session-a" }, B = { ANTIGRAVITY_CONVERSATION_ID: "session-b" };
 const C = { CODEX_THREAD_ID: "00000000-0000-7000-8000-000000000001" };
@@ -81,6 +95,7 @@ async function claudeWindow(home, ...args) {
   const main = join(home, `claude-${args.length}.cjs`);
   writeFileSync(main, code);
   const app = spawn(process.execPath, [main, ...args], { env: { ...clean, ...alone(home) }, stdio: ["pipe", "pipe", "pipe"] }), lines = [];
+  windows.push(app); // a failed test does not close it, and then the tests would never end
   let text = "", errors = "";
   app.stdout.on("data", (d) => { text += d; const all = text.split("\n"); text = all.pop(); lines.push(...all.map((l) => JSON.parse(l))); });
   app.stderr.on("data", (d) => { errors += d; });
@@ -109,7 +124,7 @@ describe("session-talk", { concurrency: 4 }, () => {
     const { talk, read } = setup();
     await talk(["join", "a"], A); await talk(["join", "b"], B);
     const sent = await talk(["send", "b", '한글 "따옴표" $HOME', "--from", "a"], A);
-    assert.equal(sent.code, 0, sent.out); assert.match(sent.out, /b gets no notice.*in the window of b \(antigravity\)/);
+    assert.equal(sent.code, 0, sent.out); assert.match(sent.out, /b is not listening right now.*in the window of b \(antigravity\)/);
     const got = await read("b", B);
     assert.match(got.out, /#1 a to b, \d\d:\d\d:\d\d\n/); assert.ok(got.out.includes('| 한글 "따옴표" $HOME\n')); assert.equal(got.err, "");
     assert.match((await read("b", B)).out, /NO_MESSAGE/);
@@ -334,7 +349,7 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.deepEqual((await window.until((m) => m.id === 2)).result, {}); assert.equal((await window.until((m) => m.id === 3)).error.code, -32601);
 
     assert.match((await talk(["join", "a"], a)).out, /starts a turn here by itself/); assert.equal(window.events().length, 0, "asking is not a notice");
-    assert.match((await talk(["join", "b"], b)).out, /does not start a turn here/);
+    assert.match((await talk(["join", "b"], b)).out, /run listen as a background command/);
     assert.match((await talk(["send", "a", "비밀 본문", "--from", "b"], b)).out, /Passed a notice to a, which starts a turn/);
     const { content, meta } = (await window.until((m) => m.method)).params;
     assert.deepEqual(meta, { room: "main", name: "a" }); assert.doesNotMatch(content, /비밀/);
@@ -342,27 +357,33 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.match((await read("a", a)).out, /\| 비밀 본문/);
 
     const end = (await talk(["send", "b", "--from", "a", "--end"], a)).out;
-    assert.match(end, /b sees this the next time/); assert.doesNotMatch(end, /Tell the user/);
+    assert.match(end, /b is not listening right now/); assert.doesNotMatch(end, /Tell the user/);
     await talk(["send", "a", "--from", "b", "--end"], b); await talk(["send", "a", "a new request", "--from", "b"], b);
     assert.equal(window.events().length, 3, "the end of a conversation does not stop the notices");
     assert.match((await talk(["wake", "a"], b)).out, /Passed a notice/);
-    assert.match((await talk(["who"], b)).out, /^a \(claude-code, last seen [\d:]+\)\nb \(antigravity, last seen [\d:]+\), reads messages only when its user asks$/m);
+    assert.match((await talk(["who"], b)).out, /^a \(claude-code, last seen [\d:]+\)\nb \(antigravity, last seen [\d:]+\), not listening right now$/m);
 
     assert.equal(await window.close(), 0, "the channel ends with its Claude Code");
     const late = await talk(["send", "a", "x", "--from", "b"], b);
-    assert.equal(late.code, 0); assert.match(late.out, /a gets no notice/);
+    assert.equal(late.code, 0); assert.match(late.out, /a is not listening right now/);
   });
 
-  test("everything works without the channel, only the notice is missing", async () => {
-    const { home, talk, read } = setup(), window = await claudeWindow(home);
+  test("without the channel, Claude Code is woken in the same way as Antigravity", async () => {
+    const { home, talk, read } = setup(), window = await claudeWindow(home), bell = join(home, "session-a.listen");
     const env = fakeClaude(home, [{ pid: window.pid, sessionId: "session-a", cwd: home, startedAt: 0 }]), a = { ...A, ...env }, b = { ...B, ...env };
-    assert.match((await talk(["join", "a"], a)).out, /does not start a turn here.*--dangerously-load-development-channels plugin:session-talk@session-talk/); await talk(["join", "b"], b);
+    assert.match((await talk(["join", "a"], a)).out, /run listen as a background command/); await talk(["join", "b"], b);
     const sent = await talk(["send", "a", "hello", "--from", "b"], b);
-    assert.equal(sent.code, 0); assert.match(sent.out, /a gets no notice.*say "read your session-talk messages" in the window of a \(claude-code\)/); assert.equal(window.events().length, 0);
-    assert.match((await talk(["who"], b)).out, /a \(claude-code, .*\), reads messages only when its user asks/);
+    assert.equal(sent.code, 0); assert.match(sent.out, /a is not listening right now.*say "read your session-talk messages" in the window of a \(claude-code\)/); assert.equal(window.events().length, 0);
+    assert.match((await talk(["who"], b)).out, /a \(claude-code, .*\), not listening right now/);
     assert.match((await read("a", a)).out, /\| hello/);
+    const listening = talk(["listen"], a);
+    for (let i = 0; !existsSync(bell); i++) { assert.ok(i < 500); await pause(20); }
+    await pause(300);
+    assert.match((await talk(["join", "a"], a)).out, /starts a turn here by itself/);
+    assert.match((await talk(["send", "a", "wake up", "--from", "b"], B)).out, /Passed a notice to a/, "also from a sandbox, where claude does not run");
+    assert.match((await listening).out, /\| wake up[^]*run listen again/);
     await window.close();
-    const hidden = await talk(["send", "a", "x", "--from", "b"], B); // as in a sandbox, where claude does not run
+    const hidden = await talk(["send", "a", "x", "--from", "b"], B);
     assert.equal(hidden.code, 0); assert.match(hidden.out, /Could not wake a.*run "wake a" outside it/);
   });
 
@@ -373,10 +394,102 @@ describe("session-talk", { concurrency: 4 }, () => {
     const { out } = await talk(["sessions"], { ...A, ...env });
     assert.match(out, /^other \(claude-code\) "designer"\n .*, working\n/); assert.doesNotMatch(out, /session-a|saved/); assert.match(out, /Cannot ask Codex/);
     const who = (await talk(["who"], { ...A, ...env })).out;
-    assert.match(who, /a \(claude-code, last seen [\d:]+\), reads messages only/); assert.match(who, /gone \(claude-code, .*, session not open\)/);
+    assert.match(who, /a \(claude-code, last seen [\d:]+\), not listening right now/); assert.match(who, /gone \(claude-code, .*, session not open\)/);
     assert.match((await talk(["send", "gone", "x", "--from", "a"], { ...A, ...env })).out, /NOT OPEN/);
     assert.match((await talk(["join", "gone"], { ...A, ...env })).out, /session not open\).*add --take/);
     assert.doesNotMatch((await talk(["who"], { CLAUDE_CODE_SESSION_ID: "unlisted", ...env })).out, /not open/, "a list without this session is not complete");
+  });
+
+  test("in a project that is switched on, every session joins at its start", async () => {
+    const { home, talk } = setup(), app = project(home, "my app"), other = project(home, "other");
+    const start = (cwd, id, env, more) => hook(home, "claude-code", "SessionStart", { session_id: id, cwd, hook_event_name: "SessionStart", source: "startup", ...more }, env);
+    assert.deepEqual(await start(app, "s1"), {}); assert.equal(existsSync(join(home, "talk.db")), false, "a session elsewhere leaves nothing behind");
+    const on = await talk(["on", join(app)], A);
+    assert.match(on.out, /is on for .*my app\..*room "my-app"/); assert.match(on.out, /Joined room "my-app" as "claude"/); assert.match(on.out, /without being asked/);
+    assert.deepEqual(await start(other, "s1"), {});
+    const first = await start(join(app, "src"), "s1");
+    assert.match(first.hookSpecificOutput.additionalContext, /This session is "claude2" in the room "my-app"[^]*send <name> .* --from claude2 --room my-app[^]*Others in the room now: claude \(claude-code\)/);
+    assert.match(first.systemMessage, /"claude2" in the room "my-app"/);
+    const again = await start(app, "s1", {}, { source: "compact" });
+    assert.match(again.hookSpecificOutput.additionalContext, /"claude2"/); assert.equal(again.systemMessage, undefined);
+    assert.deepEqual(await start(app, "s2", { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }), {}, "claude -p stays out");
+    assert.equal((await talk(["send", "claude", "hi", "--from", "claude2", "--room", "my-app"], { CLAUDE_CODE_SESSION_ID: "s1" })).code, 0);
+    await talk(["leave", "claude2", "--room", "my-app"], { CLAUDE_CODE_SESSION_ID: "s1" });
+    assert.deepEqual(await start(app, "s1", {}, { source: "resume" }), {}, "one that was told to leave stays out");
+    const codex = await hook(home, "codex", "SessionStart", { session_id: C.CODEX_THREAD_ID, cwd: app, source: "startup" });
+    assert.match(codex.hookSpecificOutput.additionalContext, /This session is "codex" in the room "my-app"/);
+    assert.doesNotMatch(codex.hookSpecificOutput.additionalContext, /mjs" listen/); assert.match(first.hookSpecificOutput.additionalContext, /mjs" listen/);
+    const agy = await hook(home, "antigravity", "SessionStart", { conversationId: "g1", workspacePaths: [other, app], cwd: other });
+    assert.match(agy.injectSteps[0].systemMessage.systemMessage, /This session is "agy"[^]*talk\.mjs" listen/);
+    assert.match((await talk(["off", join(app, "src")])).out, /not on for|is off for/);
+    await talk(["off", app]); assert.deepEqual(await start(app, "s3"), {});
+  });
+
+  test("a project is one folder, not the home folder, and folders can share a room", async () => {
+    const { home, talk } = setup(), [one, two] = ["a", "b"].map((d) => project(join(home, d), "web"));
+    assert.equal((await talk(["on", home])).code, 1); assert.equal((await talk(["on", join(home, "nowhere")])).code, 1);
+    assert.match((await talk(["on", one])).out, /room "web"/); assert.match((await talk(["on", two])).out, /room "web-2"/);
+    assert.match((await talk(["on", one])).out, /room "web"/); assert.match((await talk(["on", two, "--room", "web"])).out, /room "web"/);
+    const seen = await hook(home, "codex", "SessionStart", { session_id: "x", cwd: join(two, "src"), source: "startup" });
+    assert.match(seen.systemMessage, /room "web"/);
+  });
+
+  test("a new session takes over the name of a closed one, also after /clear", async () => {
+    const { home, talk } = setup(), app = project(home, "app");
+    await talk(["on", app]);
+    const start = (id, open, source = "startup") => hook(home, "claude-code", "SessionStart", { session_id: id, cwd: app, source }, fakeClaude(home, open));
+    assert.match((await start("s1", [])).systemMessage, /"claude"/);
+    assert.match((await start("s2", [{ pid: 1, sessionId: "s1" }])).systemMessage, /"claude2"/);
+    assert.match((await start("s3", [{ pid: 1, sessionId: "s2" }])).systemMessage, /"claude"/);
+    // The process that runs the hook is this one, and it still stands in the list with the session before.
+    assert.match((await start("s4", [{ pid: process.pid, sessionId: "s3" }, { pid: 1, sessionId: "s2" }], "clear")).systemMessage, /"claude"/);
+  });
+
+  test("Antigravity sleeps until a message arrives, and is reminded to", async () => {
+    const { home, talk } = setup(), stop = (more) => hook(home, "antigravity", "Stop", { conversationId: "session-b", terminationReason: "NO_TOOL_CALL", ...more });
+    await talk(["join", "a"], A); assert.deepEqual(await stop(), {}, "not in a room");
+    assert.equal((await talk(["listen"], B)).code, 1);
+    assert.match((await talk(["join", "b"], B)).out, /run listen as a background command/); await talk(["join", "bb", "--room", "two"], B);
+    const reminder = await stop();
+    assert.equal(reminder.decision, "continue"); assert.match(reminder.reason, /talk\.mjs" listen$/);
+    assert.deepEqual(await stop({ continuationActive: true }), {}); assert.deepEqual(await stop({ terminationReason: "USER_CANCELED" }), {});
+    const bell = join(home, "session-b.listen"), asleep = async () => { for (let i = 0; !existsSync(bell); i++) { assert.ok(i < 500); await pause(20); } await pause(300); };
+    let over = false;
+    const listening = talk(["listen"], B).then((r) => { over = true; return r; });
+    await asleep();
+    assert.deepEqual(await stop(), {}); assert.match((await talk(["listen"], B)).out, /Already listening/);
+    assert.doesNotMatch((await talk(["who"], A)).out, /not listening/); assert.equal(over, false);
+    assert.match((await talk(["send", "b", "wake up", "--from", "a"], A)).out, /Passed a notice to b, which starts a turn there/);
+    const { out } = await listening;
+    assert.match(out, /Room "main", where this session is "b":\n#1 a to b.*\n\| wake up/); assert.match(out, /run listen again/); assert.equal(existsSync(bell), false);
+    // One that came while nobody listened, in another room.
+    assert.match((await talk(["who"], A)).out, /b \(antigravity.*not listening right now/);
+    await talk(["join", "a", "--room", "two"], A); assert.match((await talk(["send", "bb", "later", "--from", "a", "--room", "two"], A)).out, /bb is not listening right now/);
+    assert.match((await talk(["listen"], B)).out, /Room "two", where this session is "bb":\n.*\n\| later/);
+    // A window that was closed leaves its file behind.
+    writeFileSync(bell, "1"); assert.match((await talk(["send", "b", "again", "--from", "a"], A)).out, /b is not listening/); assert.equal(existsSync(bell), false);
+    await talk(["read", "b"], B);
+    const last = talk(["listen"], B); await asleep();
+    await talk(["leave", "b"], B); assert.equal(existsSync(bell), true); await talk(["leave", "bb", "--room", "two"], B);
+    assert.match((await last).out, /has left/);
+  });
+
+  test("sessions that keep starting new conversations are stopped after a day's worth", async () => {
+    const { home, talk, age, sql } = setup(), app = project(home, "app"), room = ["--room", "app"];
+    await talk(["on", app]); for (const r of [room, []]) for (const n of ["a", "b"]) await talk(["join", n, ...r]);
+    const db = new DatabaseSync(join(home, "talk.db")), add = db.prepare("INSERT INTO msg(room,sender,receiver,body,ending,at) VALUES(?,'a','b','x',1,?)");
+    for (let i = 0; i < 59; i++) for (const r of ["app", "main"]) add.run(r, Date.now());
+    db.exec("UPDATE room SET base_id=(SELECT max(id) FROM msg)"); db.close();
+    const send = (r = room, ...more) => talk(["send", "b", "x", "--from", "a", ...r, ...more]);
+    assert.match((await send()).out, /0 more can be sent/);
+    const over = await send(); assert.equal(over.code, 2); assert.match(over.out, /LIMIT: the sessions of this project have sent 60 messages in a day/);
+    assert.equal((await send(room, "--end")).code, 2); assert.equal((await talk(["send", "b", "--end", "--from", "a", ...room])).code, 0); assert.equal((await send()).code, 2);
+    assert.equal((await send([])).code, 0, "only in the room of a project");
+    await talk(["extend", "5", ...room]); assert.match((await send()).out, /23 more/);
+    for (let i = 0; i < 23; i++) assert.equal((await send()).code, 0); assert.equal((await send()).code, 2);
+    await talk(["extend", "80", ...room]); assert.match((await send()).out, /79 more/, "more than a day's worth, when the user says so");
+    sql("UPDATE project SET base_id=0; UPDATE room SET quota=20, base_id=(SELECT max(id) FROM msg)");
+    assert.equal((await send()).code, 2); age(25); assert.match((await send()).out, /19 more/);
   });
 
   test("codex is found in its own folder when the PATH does not have it", { skip: process.platform === "win32" && "needs a real codex.exe" }, async () => {
