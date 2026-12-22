@@ -59,7 +59,7 @@ You can also use Session Talk without the plugin, for example to keep a session 
 git clone https://github.com/RaonPark/session-talk
 ```
 
-Without Git 2.29 or later, choose **Code > Download ZIP** on the GitHub page and unpack the file. Then tell each session this. For `<folder>`, put the full path of the folder that has `skills` in it:
+Without Git 2.29 or later, choose **Code > Download ZIP** on the GitHub page and unpack the file. Then tell each session this. For `<folder>`, put the full path of the folder that has `skills` in it, and give each session its own name instead of `codex`:
 
 > Read `<folder>/skills/session-talk/SKILL.md` and follow it. Join as codex.
 
@@ -175,7 +175,7 @@ The conversation has used its 20 messages. To go on, say "allow 20 more session-
 
 ## Run the script yourself
 
-The session normally runs these commands for you, but they also work by hand in the folder of a downloaded copy. For a room other than `main`, add `--room <name>`.
+The session normally runs these commands for you, but they also work by hand in the folder of a downloaded copy. For a room other than `main`, add `--room <name>` to each command.
 
 ```bash
 node skills/session-talk/scripts/talk.mjs who

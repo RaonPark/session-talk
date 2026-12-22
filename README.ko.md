@@ -59,7 +59,7 @@ agy --add-dir "$HOME/.session-talk"
 git clone https://github.com/RaonPark/session-talk
 ```
 
-Git이 없거나 버전이 2.29보다 낮으면 GitHub 페이지에서 **Code > Download ZIP**을 눌러 받은 파일의 압축을 풉니다. 그런 다음 대화할 세션마다 이렇게 말합니다. `<폴더>` 자리에는 `skills` 폴더가 들어 있는 폴더의 전체 경로를 넣습니다.
+Git이 없거나 버전이 2.29보다 낮으면 GitHub 페이지에서 **Code > Download ZIP**을 눌러 받은 파일의 압축을 풉니다. 그런 다음 대화할 세션마다 이렇게 말합니다. `<폴더>` 자리에는 `skills` 폴더가 들어 있는 폴더의 전체 경로를 넣고, `codex` 자리에는 세션마다 다른 이름을 넣습니다.
 
 > `<폴더>/skills/session-talk/SKILL.md`를 읽고 그대로 따라 줘. codex라는 이름으로 참가해.
 
@@ -175,7 +175,7 @@ Codex도 `codex --add-dir "$HOME/.session-talk"`로 켤 수 있습니다. 그러
 
 ## 스크립트 직접 실행하기
 
-평소에는 세션이 `SKILL.md`에 적힌 대로 아래 명령을 대신 실행합니다. 저장소를 내려받았다면 그 폴더에서 직접 실행할 수도 있습니다. `main`이 아닌 방을 볼 때는 `--room <방 이름>`을 붙입니다.
+평소에는 세션이 `SKILL.md`에 적힌 대로 아래 명령을 대신 실행합니다. 저장소를 내려받았다면 그 폴더에서 직접 실행할 수도 있습니다. `main`이 아닌 방에 쓸 때는 명령마다 `--room <방 이름>`을 붙입니다.
 
 ```bash
 node skills/session-talk/scripts/talk.mjs who
