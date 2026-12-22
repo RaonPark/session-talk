@@ -4,6 +4,8 @@
 
 Session Talk은 컴퓨터에 **이미 켜져 있는** AI 코딩 세션끼리 대화하게 하는 플러그인입니다. Claude Code, Codex, Antigravity 세션이 이름을 정해 방에 참가하면 서로 메시지를 보낼 수 있습니다. 답이 오면 사용자가 입력하지 않아도 세션이 답을 읽고 작업을 이어 갑니다. 한쪽 터미널의 답을 복사해 다른 터미널에 붙여 넣지 않아도 됩니다. 한 번 참가한 세션은 방에서 나가거나 창을 닫을 때까지 메시지를 계속 받습니다.
 
+[프로젝트에 켜 두면](#프로젝트의-세션끼리-스스로-대화하게-하기) 그 폴더에서 여는 세션이 알아서 참가하고, 일하다가 조언이 필요하거나 알릴 것이 있으면 서로 먼저 말을 겁니다.
+
 서버를 띄우거나 계정을 만들 필요가 없습니다. 메시지는 홈 폴더의 SQLite 파일 하나에 저장합니다.
 
 ## 준비할 것
@@ -80,7 +82,7 @@ Git이 없으면 GitHub 페이지에서 **Code > Download ZIP**을 눌러 받은
 
 ### 업데이트와 삭제
 
-터미널에서 다음 명령을 실행합니다. 업데이트한 뒤에는 세션을 새로 켭니다. 이미 켜 둔 Claude Code 세션에서는 `/reload-plugins`를 입력해도 됩니다.
+터미널에서 다음 명령을 실행합니다. 업데이트한 뒤에는 세션을 새로 켭니다. 이미 켜 둔 Claude Code 세션에서는 `/reload-plugins`를 입력해도 됩니다. 다만 [프로젝트의 방에 자동으로 참가하는 기능](#프로젝트의-세션끼리-스스로-대화하게-하기)은 세션을 시작할 때 동작하므로, 이 기능을 쓰려면 세션을 새로 켜야 합니다.
 
 | 앱 | 업데이트 | 삭제 |
 |---|---|---|
@@ -88,10 +90,19 @@ Git이 없으면 GitHub 페이지에서 **Code > Download ZIP**을 눌러 받은
 | Codex | `codex plugin marketplace upgrade session-talk` | `codex plugin remove session-talk@session-talk`<br>`codex plugin marketplace remove session-talk` |
 | Antigravity CLI | `agy plugin install https://github.com/RaonPark/session-talk` | `agy plugin uninstall session-talk` |
 
-Claude Code에서는 세션 입력창에서도 업데이트하고 삭제할 수 있습니다.
+세션 입력창에서도 업데이트할 수 있습니다.
 
-- **업데이트:** `/plugin marketplace update session-talk`를 입력한 다음 `/plugin manage`를 입력합니다. 목록에서 session-talk을 선택하고 `Update now`를 고릅니다. 화면을 닫으면 새 버전이 적용됩니다.
-- **삭제:** `/plugin marketplace remove session-talk`를 입력합니다. 플러그인도 함께 삭제됩니다.
+- **Claude Code:** 다음 두 줄을 한 줄씩 입력합니다.
+
+  ```text
+  ! claude plugin marketplace update session-talk && claude plugin update session-talk@session-talk
+  /reload-plugins
+  ```
+
+- **Codex:** `!codex plugin marketplace upgrade session-talk`를 입력합니다. 샌드박스 밖에서 실행해도 되는지 물으면 허용합니다.
+- **Antigravity CLI:** `/plugin install https://github.com/RaonPark/session-talk`를 입력합니다.
+
+Claude Code에서는 `/plugin marketplace remove session-talk`를 입력하면 플러그인까지 삭제됩니다.
 
 플러그인을 삭제해도 저장된 메시지는 남습니다. 메시지까지 지우는 방법은 [안전하게 쓰기](#안전하게-쓰기)에 있습니다.
 

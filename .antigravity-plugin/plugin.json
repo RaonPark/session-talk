@@ -20,7 +20,8 @@
   ],
   "category": "Developer Tools",
   "suggestedPrompts": [
-    "Join session-talk as agy and wait for a message."
+    "Join session-talk as agy.",
+    "Switch session-talk on for this project."
   ],
   "skills": [
     "./skills"

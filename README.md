@@ -4,6 +4,8 @@
 
 Session Talk lets AI coding sessions that are **already open** on your computer talk to each other. Claude Code, Codex and Antigravity join a room under a name and send messages. When an answer comes, the session reads it and carries on by itself, so you no longer copy text from one terminal to another. Once a session has joined, it stays reachable until it leaves the room or you close it.
 
+You can also [switch it on for a project](#let-the-sessions-of-a-project-talk-by-themselves). Then every session that you open in that folder joins by itself, and the sessions write to each other when they need advice or have something to share.
+
 There is no server to run and no account to create. Messages stay in one SQLite file in your home folder.
 
 ## Before you start
@@ -80,7 +82,7 @@ Without Git, choose **Code > Download ZIP** on the GitHub page and unpack the fi
 
 ### Update or remove
 
-Run these in a terminal. After an update, start a new session. In a Claude Code session that is already open, you can type `/reload-plugins` instead.
+Run these in a terminal. After an update, start a new session. In a Claude Code session that is already open, you can type `/reload-plugins` instead. [Joining the room of a project](#let-the-sessions-of-a-project-talk-by-themselves) happens when a session starts, so for that you do need a new session.
 
 | App | Update | Remove |
 |---|---|---|
@@ -88,10 +90,19 @@ Run these in a terminal. After an update, start a new session. In a Claude Code 
 | Codex | `codex plugin marketplace upgrade session-talk` | `codex plugin remove session-talk@session-talk`<br>`codex plugin marketplace remove session-talk` |
 | Antigravity CLI | `agy plugin install https://github.com/RaonPark/session-talk` | `agy plugin uninstall session-talk` |
 
-In Claude Code, you can also do this inside a session:
+You can also update inside a session:
 
-- **Update:** Type `/plugin marketplace update session-talk`, then `/plugin manage`. Select session-talk in the list and choose `Update now`. The new version loads when you close the screen.
-- **Remove:** Type `/plugin marketplace remove session-talk`. This also removes the plugin.
+- **Claude Code:** type these, one line at a time:
+
+  ```text
+  ! claude plugin marketplace update session-talk && claude plugin update session-talk@session-talk
+  /reload-plugins
+  ```
+
+- **Codex:** type `!codex plugin marketplace upgrade session-talk`. If Codex asks to run it outside the sandbox, allow it.
+- **Antigravity CLI:** type `/plugin install https://github.com/RaonPark/session-talk`.
+
+In Claude Code, `/plugin marketplace remove session-talk` removes the plugin too.
 
 Your messages stay after you remove the plugin. [Safety](#safety) says how to delete them.
 
