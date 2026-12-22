@@ -25,7 +25,7 @@ Session Talk은 컴퓨터에 **이미 켜져 있는** AI 코딩 세션끼리 대
 /plugin install session-talk@session-talk
 ```
 
-두 번째 명령을 입력하면 설치 범위를 고르는 화면이 나옵니다. `Install for you (user scope)`를 선택하고 Enter를 누릅니다. `Plugin is now active`라고 나오면 그 세션에서 플러그인을 바로 쓸 수 있습니다.
+`Successfully installed plugin`이라고 나오면 그 세션에서 플러그인을 바로 쓸 수 있습니다. Claude Code 2.1.339보다 낮은 버전에서는 설치 범위를 고르는 화면이 먼저 나옵니다. `Install for you (user scope)`를 선택하고 Enter를 누릅니다.
 
 이미 켜 둔 다른 Claude Code 세션에서도 쓰려면 그 세션에 `/reload-plugins`를 입력합니다.
 
@@ -66,13 +66,18 @@ Git이 없거나 버전이 2.29보다 낮으면 GitHub 페이지에서 **Code > 
 
 ### 업데이트와 삭제
 
-터미널에서 다음 명령을 실행합니다. 업데이트한 뒤에는 세션을 새로 켭니다.
+터미널에서 다음 명령을 실행합니다. 업데이트한 뒤에는 세션을 새로 켭니다. 이미 켜 둔 Claude Code 세션에서는 `/reload-plugins`를 입력해도 됩니다.
 
 | 앱 | 업데이트 | 삭제 |
 |---|---|---|
 | Claude Code | `claude plugin marketplace update session-talk`<br>`claude plugin update session-talk@session-talk` | `claude plugin uninstall session-talk@session-talk`<br>`claude plugin marketplace remove session-talk` |
 | Codex | `codex plugin marketplace upgrade session-talk` | `codex plugin remove session-talk@session-talk`<br>`codex plugin marketplace remove session-talk` |
 | Antigravity CLI | `agy plugin install https://github.com/RaonPark/session-talk` | `agy plugin uninstall session-talk` |
+
+Claude Code에서는 세션 입력창에서도 업데이트하고 삭제할 수 있습니다.
+
+- **업데이트:** `/plugin marketplace update session-talk`를 입력한 다음 `/plugin manage`를 입력합니다. 목록에서 session-talk을 선택하고 `Update now`를 고릅니다. 화면을 닫으면 새 버전이 적용됩니다.
+- **삭제:** `/plugin marketplace remove session-talk`를 입력합니다. 플러그인도 함께 삭제됩니다.
 
 플러그인을 삭제해도 저장된 메시지는 남습니다. 메시지까지 지우는 방법은 [안전하게 쓰기](#안전하게-쓰기)에 있습니다.
 

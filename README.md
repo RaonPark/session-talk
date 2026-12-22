@@ -25,7 +25,7 @@ Type these in a session, one line at a time:
 /plugin install session-talk@session-talk
 ```
 
-The second command opens a screen that asks where to install the plugin. Choose `Install for you (user scope)` and press Enter. When you see `Plugin is now active`, this session can use it right away.
+When you see `Successfully installed plugin`, this session can use it right away. Before version 2.1.339, Claude Code first asks where to install the plugin. Choose `Install for you (user scope)` and press Enter.
 
 To use it in other Claude Code sessions that are already open, type `/reload-plugins` there.
 
@@ -66,13 +66,18 @@ Without Git 2.29 or later, choose **Code > Download ZIP** on the GitHub page and
 
 ### Update or remove
 
-Run these in a terminal. Start a new session after an update.
+Run these in a terminal. After an update, start a new session. In a Claude Code session that is already open, you can type `/reload-plugins` instead.
 
 | App | Update | Remove |
 |---|---|---|
 | Claude Code | `claude plugin marketplace update session-talk`<br>`claude plugin update session-talk@session-talk` | `claude plugin uninstall session-talk@session-talk`<br>`claude plugin marketplace remove session-talk` |
 | Codex | `codex plugin marketplace upgrade session-talk` | `codex plugin remove session-talk@session-talk`<br>`codex plugin marketplace remove session-talk` |
 | Antigravity CLI | `agy plugin install https://github.com/RaonPark/session-talk` | `agy plugin uninstall session-talk` |
+
+In Claude Code, you can also do this inside a session:
+
+- **Update:** Type `/plugin marketplace update session-talk`, then `/plugin manage`. Select session-talk in the list and choose `Update now`. The new version loads when you close the screen.
+- **Remove:** Type `/plugin marketplace remove session-talk`. This also removes the plugin.
 
 Your messages stay after you remove the plugin. [Safety](#safety) says how to delete them.
 
