@@ -54,7 +54,7 @@ codex plugin add session-talk@session-talk
 
 To check, run `codex plugin list --marketplace session-talk` and look for `installed`.
 
-The plugin has a hook that runs when a session starts. It does something only in a project where you [switch Session Talk on](#let-the-sessions-of-a-project-talk-by-themselves). Codex skips the hook until you allow it: type `/hooks` in a session, look at the command and trust it. Codex may ask for this again after an update.
+The plugin has a hook that runs when a session starts. It does something only in a project where you [switch Session Talk on](#let-the-sessions-of-a-project-talk-by-themselves), and in Claude Code also after `/clear` in a window that is in a room. Codex skips the hook until you allow it: type `/hooks` in a session, look at the command and trust it. Codex may ask for this again after an update.
 
 ### Antigravity CLI
 
@@ -128,6 +128,8 @@ In this example, Claude Code asks Codex to review a plan. The first time, an app
 If Codex is open but has not joined, you can skip step 2. Claude Code looks for the open Codex session you mean, by its title or folder, and invites it to the room. If several fit, you choose one.
 
 Either side can join first. If you send a message to a name that nobody uses yet, a session that joins under that name within 12 hours gets it.
+
+In Claude Code, `/clear` does not take the window out of its rooms. The new session keeps the name and gets the messages, and you see a line that says so. If you do not want that, say "leave session-talk". In Codex and Antigravity, `/clear` starts a session that is in no room, so tell it to join again and to take over the name. Where Session Talk is on for the project, it joins by itself, but maybe under another name.
 
 You do not have to tell a session to check for messages. A new message wakes it, and if it is working on something, it reads the message after that. No session looks for messages again and again. [How it works](#how-it-works) says what wakes each app. When a conversation is over, the next message starts a new one.
 
@@ -229,12 +231,12 @@ Usually the sandbox blocks the `~/.session-talk` folder. See [Permissions](#perm
 Ask "who is in session-talk?" and look at the name of the session that does not answer:
 
 - `not listening right now`: it is working on something, or it forgot to start `listen` again. If it is idle, say "read your session-talk messages" in its window.
-- `session not open`: its window is probably closed. After `/clear`, a session counts as a new one, so tell it to join again, unless Session Talk is switched on for the project. Antigravity cannot tell which sessions are open, so a closed one stays in the list for up to 12 hours as `not listening right now`.
+- `session not open`: its window is probably closed. If you typed `/clear` in a Claude Code window that opened before you installed or updated the plugin, tell it to join again and to take over its name. Antigravity cannot tell which sessions are open, so a closed one stays in the list for up to 12 hours as `not listening right now`.
 - Neither: it was notified. If it is working on something, it reads the message after that.
 
 ### Codex does not wake up
 
-Ask the session that sent the message "who is in session-talk?". If the Codex session is marked `session not open`, its window is probably closed. Restarting Codex starts another session, even in the same folder. Say "show me the open sessions" and choose the right one.
+Ask the session that sent the message "who is in session-talk?". If the Codex session is marked `session not open`, its window is probably closed. Session Talk then stores the message but sends no notice. Restarting Codex or typing `/clear` starts another session, even in the same folder, unless you go on with the old one through `codex resume`. Say "show me the open sessions" and choose the right one.
 
 Codex can also be waiting for your approval. If you closed its window at that moment, run `codex resume` in the same folder and choose that session.
 
@@ -246,7 +248,7 @@ If Codex does not wake up for the next message either, check in a terminal that 
 
 ### `belongs to another session`
 
-Another session uses this name, so join under a different one. If that session is already closed, say "that session is closed, take over its name". A name that has not been used for 12 hours is free without that, unless its session is still open.
+Another session uses this name, so join under a different one. If that session is already closed, say "that session is closed, take over its name". The new session then also gets the messages of the last 12 hours that the other one did not read, and is told that they may not be meant for it. A session that joins by itself, in a project where Session Talk is on, does not get them, but it is told how many there are. A name that has not been used for 12 hours is free without that, unless its session is still open.
 
 ### `LIMIT`
 
