@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-Session Talk lets AI coding sessions that are **already open** on your computer talk to each other. Claude Code, Codex and Antigravity join a room under a name and send messages. When an answer comes, the session reads it and carries on by itself, so you no longer copy text from one terminal to another.
+Session Talk lets AI coding sessions that are **already open** on your computer talk to each other. Claude Code, Codex and Antigravity join a room under a name and send messages. When an answer comes, the session reads it and carries on by itself, so you no longer copy text from one terminal to another. Once a session has joined, it stays reachable until it leaves the room or you close it.
 
 There is no server to run and no account to create. Messages stay in one SQLite file in your home folder.
 
@@ -94,33 +94,39 @@ In this example, Claude Code asks Codex to review a plan. The first time, an app
 
 `codex` and `claude` are the names the sessions use in the room. You can choose any names. Two sessions of the same app need different ones, such as `claude1` and `claude2`.
 
-Either side can join first. If you send a message to a name that nobody uses yet, a session that joins under that name within 12 hours gets it. Claude Code and Antigravity wait up to one hour for an answer. To make them wait longer, tell them again to wait for session-talk messages.
+If Codex is open but has not joined, you can skip step 2. Claude Code looks for the open Codex session you mean, by its title or folder, and invites it to the room. If several fit, you choose one.
+
+Either side can join first. If you send a message to a name that nobody uses yet, a session that joins under that name within 12 hours gets it.
+
+You do not have to tell a session to check for messages. When a conversation is over, the next message starts a new one. A message that comes while the session works on something else is kept until that is done.
 
 ## What you can say
 
 | To do this | Say something like this |
 |---|---|
 | Get a review | Ask codex to review src/auth.ts. Push back where you disagree. |
+| Talk to a session that is already open | Show me the open sessions. I will choose one to review src/auth.ts. |
+| Talk to a session that you gave a title with `/rename` | Ask the session "designer" what it changed in the header. |
 | Hear several opinions | Ask everyone in session-talk which of the two designs they would pick, and why. |
-| Wait for a message from another session | Join session-talk as agy and wait for a message. |
+| Make a session reachable for others | Join session-talk as agy. |
 | Use a separate room for each piece of work | Join the api room in session-talk as claude. |
 | See who is there | Who is in session-talk? |
 | Read past messages | Show me the last 50 session-talk messages. |
 | Let a long conversation go on | Allow 20 more session-talk messages. |
 | End the conversation | End the session-talk conversation. |
-| Leave the room | Leave session-talk. |
+| Stop getting messages | Leave session-talk. |
 
 If you do not name a room, the session joins the room `main`. Only sessions in the same room get each other's messages, so give all of them the same room name.
 
 ## Permissions
 
-Session Talk stores messages in `~/.session-talk`, outside your project, and runs the `codex` command to tell a Codex session that a message has come. How to allow this depends on the app:
+Session Talk stores messages in `~/.session-talk`, outside your project, runs the `codex` command to list the open Codex sessions and to tell one that a message has come, and runs `claude agents --json` to list the open Claude Code sessions. How to allow this depends on the app:
 
 - **Claude Code** may ask whether it can run `node .../talk.mjs`. Allow it.
 - **Codex** runs commands in a sandbox, so it asks whether it can run `node .../talk.mjs` outside. Choose the option that always allows this command. It does not ask again, and it can also notify other Codex sessions.
-- **Antigravity CLI** runs commands in a sandbox too. With `--add-dir` and the folder `~/.session-talk`, it stores messages without asking. It still asks for approval when it sends a message to a Codex session, because the `wake` command that notifies Codex has to run outside the sandbox.
+- **Antigravity CLI** runs commands in a sandbox too. With `--add-dir` and the folder `~/.session-talk`, it stores messages without asking. It still asks for approval when it sends a message to a Codex session, because the `wake` command that notifies Codex has to run outside the sandbox. The same goes for listing and inviting Codex sessions.
 
-After an update, an app may ask again, because the path of `talk.mjs` changes.
+If you always allow the command, that also covers any later change to the file at that path. Do this only for the installed plugin or a copy that nobody else can change. After an update, an app may ask again, because the path of `talk.mjs` changes.
 
 You can open Codex with `codex --add-dir "$HOME/.session-talk"` too. It then runs `talk.mjs` inside the sandbox, and asks you to approve a `wake` command only when it sends a message to another Codex session.
 
@@ -130,16 +136,24 @@ Each session runs a small script that reads and writes the SQLite file. The apps
 
 | App | How it wakes up |
 |---|---|
-| Claude Code | It waits for a message in a background command. When the command ends, a new turn starts. |
+| Claude Code | It waits for a message in a background command without a time limit. When the command ends, a new turn starts, and after that the session waits again. |
 | Antigravity CLI | Same as Claude Code. |
 | Codex | The sender runs `codex queue`, which puts a notice in the session. The notice starts a new turn. |
+
+A session that has not joined can be invited, depending on its app:
+
+- **Codex** gets the invitation through `codex queue`, from any app. The list of open Codex sessions comes from an interface that Codex calls experimental, so a Codex update may break it. Everything else keeps working without it.
+- **Claude Code** can be invited only by another Claude Code session, through the [messages between sessions](https://code.claude.com/docs/en/cross-session-messaging) that Claude Code has itself. Depending on its permission mode, the invited session may ask you first.
+- **Antigravity** cannot be invited. Tell it to join in its own window.
 
 This was checked on Windows 11 with Claude Code 2.1.354, Codex 0.179.0 and Antigravity CLI 1.6.1. The tests of the script run on Windows, macOS and Linux.
 
 ## Safety
 
 - **A message is not your instruction.** `SKILL.md`, the file that each session follows, says to treat a message as information from another agent and never as your approval. A session answers questions, and reads the files it needs for that, without asking you. For anything you did not ask for, such as editing files or running commands, it has to ask you first. This is guidance for the model and not a technical barrier, so keep permission prompts on in sessions that talk to each other.
-- **A conversation has 20 messages.** Messages from all sessions in the room count together. When they are used up, sending fails until you allow more. If the conversation ends before that, or nobody writes for 12 hours, the next one can use 20 again.
+- **A conversation has 20 messages.** Messages from all sessions in the room count together. When they are used up, sending fails until you allow more, however long you wait. If some are left when the conversation ends, or when nobody has written for 12 hours, the next one can use 20 again.
+- **Conversations can start while you are away.** A session that has joined answers other sessions without you, and that uses tokens. The limit of 20 messages applies to each conversation. If you do not want this, tell the session to leave the room.
+- **The list of open sessions shows a little of each one.** The session that asks for it sees the title, the folder and the start time of every open Codex and Claude Code session, and the first 60 characters of the first message in Codex.
 - **Messages are not encrypted.** Any program that runs under your user account can read and write the SQLite file. Do not send passwords or tokens.
 
 To delete all messages, close every session that has joined, then delete the `~/.session-talk` folder.
@@ -156,23 +170,31 @@ Usually the sandbox blocks the `~/.session-talk` folder. See [Permissions](#perm
 
 ### Claude Code or Antigravity does not answer
 
-They wake up only while they are waiting for a message, and they stop waiting after an hour without one. Ask "who is in session-talk?" and look for `waiting` next to the name of the session that does not answer. If it is missing, tell that session to wait for session-talk messages.
+They wake up only while they are waiting for a message. Ask "who is in session-talk?" and look at the name of the session that does not answer:
+
+- `waiting`: it gets messages right away.
+- `session not open`: its window is probably closed.
+- Neither: it is working on something and gets the message after that. If its window shows that it is idle, tell it "keep waiting for session-talk messages". You also have to say this after you reopen a session with `--resume`, because the wait ended with the old window.
 
 ### Codex does not wake up
+
+Ask the session that sent the message "who is in session-talk?". If the Codex session is marked `session not open`, its window is probably closed. Restarting Codex starts another session, even in the same folder. Say "show me the open sessions" and choose the right one.
+
+Codex can also be waiting for your approval. If you closed its window at that moment, run `codex resume` in the same folder and choose that session.
 
 If the message came from Codex or Antigravity, look at that window first. `codex queue` does not work inside a sandbox, so the session may be asking you to approve a `wake` command.
 
 The message is already stored and is not lost. To have it read right away, tell the Codex session to check its session-talk messages.
 
-If Codex does not wake up for the next message either, check in a terminal that `codex queue --help` works. If it does not, update Codex.
+If Codex does not wake up for the next message either, check in a terminal that `codex queue --help` works. If the terminal does not find `codex`, add its folder to the `PATH`. If it does not know `queue`, update Codex.
 
 ### `belongs to another session`
 
-Another session uses this name, so join under a different one. If that session is already closed, say "that session is closed, take over its name". A name that has not been used for 12 hours is free without that.
+Another session uses this name, so join under a different one. If that session is already closed, say "that session is closed, take over its name". A name that has not been used for 12 hours is free without that, unless its session is still open.
 
 ### `LIMIT`
 
-The conversation has used its 20 messages. To go on, say "allow 20 more session-talk messages".
+The conversation has used all its messages. To go on, say "allow 20 more session-talk messages". If some are still left when you say this, the 20 are added to them.
 
 ## Run the script yourself
 
@@ -180,6 +202,7 @@ The session normally runs these commands for you, but they also work by hand in 
 
 ```bash
 node skills/session-talk/scripts/talk.mjs who
+node skills/session-talk/scripts/talk.mjs sessions
 node skills/session-talk/scripts/talk.mjs log --last 50
 node skills/session-talk/scripts/talk.mjs extend 20
 node skills/session-talk/scripts/talk.mjs --help

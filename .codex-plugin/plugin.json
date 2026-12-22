@@ -1,6 +1,6 @@
 {
   "name": "session-talk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Let AI coding sessions that are already open on one computer talk to each other: Claude Code, Codex and Antigravity share one local SQLite file.",
   "author": {
     "name": "RaonPark",
@@ -27,7 +27,10 @@
       "Read",
       "Write"
     ],
-    "defaultPrompt": "Join session-talk as codex.",
+    "websiteURL": "https://github.com/RaonPark/session-talk",
+    "defaultPrompt": [
+      "Join session-talk as codex."
+    ],
     "logo": "./assets/icon.png",
     "composerIcon": "./assets/icon.png",
     "brandColor": "#14213D"
