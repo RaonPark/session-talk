@@ -24,6 +24,7 @@ const HELP = `session-talk: messages between AI coding sessions on this computer
   send <to|all> "text"       send a message, with --from <name>
        --file <path>         read the text from a UTF-8 file instead
        --end                 say that the conversation is over. After the limit, only without text
+       --sure                send although a newer session may have taken the place of the receiver
   read <name>                print the new messages, if there are any
   wake <name>                tell a session again that it has a message, when send could not
   sessions                   list the open Codex and Claude Code sessions, also outside the room
@@ -150,6 +151,22 @@ async function openFor(members, starting) {
   const uses = (app) => members.some((m) => m.app === app), listening = new Set();
   await Promise.all(members.filter((m) => m.app !== "codex").map(async (m) => { if (await isListening(m.session)) listening.add(m.session); }));
   return { codex: uses("codex") ? await codexSessions() : null, "claude-code": uses("claude-code") ? claudeSessions(starting) : null, listening };
+}
+// One of the open sessions, for the user to recognize. Titles and messages are the words of others: one line each, in quotes.
+function card(s) {
+  const quote = (text) => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(line.length > 60 ? `${line.slice(0, 60)}...` : line); };
+  const here = all("SELECT * FROM member WHERE session=? AND active=1", s.id).map((m) => `, "${m.name}" in room "${m.room}"`).join("");
+  return `${s.id} (${s.app})${s.title ? ` ${quote(s.title)}` : ""}\n  ${s.folder}, started ${clock(s.started)}, ${s.asking ? "waiting for its user" : s.busy ? "working" : "idle"}${here}`
+    + (s.first ? `\n  First message: ${quote(s.first)}` : s.app === "codex" ? "\n  No message yet" : "");
+}
+const sameFolder = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+// The sessions that may have taken the place of a Codex member in its window. After /clear, Codex goes on in a new
+// session, tells nobody, and still lists the old one for a while. So these are the ones that started in the same folder
+// after the member was last seen, and that are in no room.
+function successors(m, open) {
+  const old = open.codex?.find((s) => s.id === m.session);
+  return !old ? [] : open.codex.filter((s) => s.started > m.seen_at && sameFolder(s.folder, old.folder) && s.id !== old.id
+    && !get("SELECT 1 FROM member WHERE session=? AND active=1", s.id));
 }
 // Every line of a body gets a prefix, so a body cannot imitate the lines this tool prints.
 const show = (m) => `#${m.id} ${m.sender} to ${m.receiver === "*" ? "all" : m.receiver}, ${clock(m.at)}${m.ending ? " [END]" : ""}\n`
@@ -491,6 +508,12 @@ const commands = {
     if (!body) fail(1, "The message is empty.");
     if (body.length > MAX_LENGTH) fail(1, `The message has ${body.length} characters, more than ${MAX_LENGTH}. Put it in a file that both sessions can read, and send the path.`);
     if (to === from) fail(1, "A session cannot message itself.");
+    own(from);
+    // Once a message is stored, the wrong session may read it. So look at the receiver first.
+    const target = opt.sure ? undefined : member(to), newer = target?.app === "codex" ? successors(target, await openFor([target])) : [];
+    if (newer.length) fail(5, `NOT SENT: "${to}" may be a session that its user has left. After /clear, Codex goes on in a new session and still lists the old one for a while. `
+      + `Since "${to}" was last seen (${clock(target.seen_at)}), ${newer.length === 1 ? "this session has" : "these sessions have"} started in the same folder:\n${newer.map(card).join("\n")}\n`
+      + `If you do not know which session the user means, ask. For a new one, run "invite <session id> --as ${to} --take" and then send again. For the one that has the name now, send again with --sure.`);
     const sent = tx(() => {
       own(from);
       const now = Date.now(), last = get("SELECT max(at) at FROM msg WHERE room=?", room).at;
@@ -585,14 +608,8 @@ const commands = {
   async sessions() {
     const codex = await codexSessions(), claude = claudeSessions(), me = whoAmI().session;
     if (!codex && !claude) fail(1, CANNOT_LIST);
-    // Titles and messages are the words of others: one line each, in quotes.
-    const quote = (text) => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(line.length > 60 ? `${line.slice(0, 60)}...` : line); };
-    const folder = (path) => process.platform === "win32" ? path.toLowerCase() : path, near = (s) => folder(s.folder) === folder(process.cwd());
-    const list = [...codex ?? [], ...claude ?? []].filter((s) => s.id !== me).sort((a, b) => near(b) - near(a) || b.started - a.started).map((s) => {
-      const here = all("SELECT * FROM member WHERE session=? AND active=1", s.id).map((m) => `, "${m.name}" in room "${m.room}"`).join("");
-      return `${s.id} (${s.app})${s.title ? ` ${quote(s.title)}` : ""}\n  ${s.folder}, started ${clock(s.started)}, ${s.asking ? "waiting for its user" : s.busy ? "working" : "idle"}${here}`
-        + (s.first ? `\n  First message: ${quote(s.first)}` : s.app === "codex" ? "\n  No message yet" : "");
-    });
+    const near = (s) => sameFolder(s.folder, process.cwd());
+    const list = [...codex ?? [], ...claude ?? []].filter((s) => s.id !== me).sort((a, b) => near(b) - near(a) || b.started - a.started).map(card);
     console.log(list.join("\n") || "No other session is open.");
     if (!codex) console.log(`\n${CANNOT_LIST}`);
     else if (list.length) console.log("\nA Codex session whose window has just been closed stays in this list for about a minute, and longer while it works.");
@@ -782,7 +799,7 @@ try {
     parsed = parseArgs({ allowPositionals: true, options: {
       room: { type: "string" }, from: { type: "string" }, file: { type: "string" },
       last: { type: "string", default: "20" },
-      as: { type: "string" }, app: { type: "string" }, end: { type: "boolean" }, take: { type: "boolean" }, help: { type: "boolean", short: "h" } } });
+      as: { type: "string" }, app: { type: "string" }, end: { type: "boolean" }, take: { type: "boolean" }, sure: { type: "boolean" }, help: { type: "boolean", short: "h" } } });
   } catch (e) { fail(1, `${e.message}\n\n${HELP}`); }
   const [name, ...args] = parsed.positionals;
   opt = parsed.values;

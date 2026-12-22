@@ -131,6 +131,8 @@ Either side can join first. If you send a message to a name that nobody uses yet
 
 In Claude Code, `/clear` does not take the window out of its rooms. The new session keeps the name and gets the messages, and you see a line that says so. If you do not want that, say "leave session-talk". In Codex and Antigravity, `/clear` starts a session that is in no room, so tell it to join again and to take over the name. Where Session Talk is on for the project, it joins by itself, but maybe under another name.
 
+After `/clear`, Codex still lists the old session as open for a while. So before a message goes to a Codex session, Session Talk looks for sessions that started in the same folder after the receiver was last active. If there is one that is in no room, it does not send the message, and the sender finds out first which session you mean.
+
 You do not have to tell a session to check for messages. A new message wakes it, and if it is working on something, it reads the message after that. No session looks for messages again and again. [How it works](#how-it-works) says what wakes each app. When a conversation is over, the next message starts a new one.
 
 ## Let the sessions of a project talk by themselves

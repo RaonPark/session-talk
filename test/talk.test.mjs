@@ -315,6 +315,26 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.match((await talk(["sessions"], { ...A, PATH: home })).out, /Cannot ask Codex/);
   });
 
+  test("a message does not go to a Codex session that its user may have left with /clear", async () => {
+    const at = (ms, n) => `${ms.toString(16).padStart(12, "0").replace(/^(.{8})/, "$1-")}-7000-8000-00000000000${n}`, now = Date.now();
+    const old = at(now - 3600_000, 1), next = at(now + 60_000, 2), early = at(now - 1800_000, 3), elsewhere = at(now + 60_000, 4), joined = at(now + 60_000, 5);
+    const { home, talk, read } = setup(), codex = fakeCodex(home, [thread(old), thread(next), thread(early), thread(elsewhere, { cwd: "/work/other" }), thread(joined)]), env = { ...A, ...codex.env };
+    await talk(["join", "a"], A); await talk(["join", "codex"], { CODEX_THREAD_ID: old }); await talk(["join", "codex2"], { CODEX_THREAD_ID: joined });
+    const send = (text, ...more) => talk(["send", "codex", text, "--from", "a", ...more], env);
+
+    const stopped = await send("one");
+    assert.equal(stopped.code, 5, stopped.out); assert.match(stopped.out, /^NOT SENT: "codex" .*this session has started in the same folder:\n/);
+    assert.ok(stopped.out.includes(next)); for (const id of [old, early, elsewhere, joined]) assert.ok(!stopped.out.includes(id), id);
+    assert.equal(codex.notices(), 0); assert.match((await talk(["log"])).out, /no messages/, "nothing is stored for the wrong session to read");
+    assert.equal((await talk(["send", "codex", "x", "--from", "codex2"], env)).code, 4, "the sender is checked first");
+
+    assert.equal((await send("two", "--sure")).code, 0); assert.match((await read("codex", { CODEX_THREAD_ID: old })).out, /\| two/);
+    assert.equal((await talk(["invite", next, "--as", "codex", "--take"], env)).code, 0);
+    const sent = await send("three");
+    assert.equal(sent.code, 0, sent.out); assert.equal(JSON.parse(readFileSync(codex.record, "utf8"))[2], next);
+    assert.match((await read("codex", { CODEX_THREAD_ID: next })).out, /\| three/);
+  });
+
   test("an idle Codex session stays in the room as long as its window is open", async () => {
     const { home, talk, age } = setup(), codex = fakeCodex(home, [{ id: C.CODEX_THREAD_ID, broken: true }]), env = { ...A, ...codex.env };
     await talk(["join", "c"], C); await talk(["join", "gone"], { CODEX_THREAD_ID: "closed" }); age(13);
