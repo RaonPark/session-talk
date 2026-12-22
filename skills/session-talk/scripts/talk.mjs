@@ -576,17 +576,20 @@ const commands = {
       if (await isListening(session)) return console.log("Already listening. End the turn.");
       const path = bell(session);
       writeFileSync(path, "1");
-      let watcher;
-      // Watch first and then look for messages, so that none slips through in between.
+      let watcher, again;
+      // Watch first and then look for messages, so that none slips through in between. On macOS, a watch starts a moment
+      // after the call, and it does not report a change that comes while it reports another one. So each look is followed by
+      // one more, when the watch is ready again. Without it, this could miss that its file is gone, and sleep on.
       const woken = new Promise((done) => {
         const look = () => {
           try { if (readFileSync(path, "utf8") === "?") writeFileSync(path, "1", { flag: "r+" }); } catch { if (!existsSync(path)) done(); }
         };
-        try { watcher = watch(path, look).on("error", look); } catch { /* the file is gone already */ }
-        look();
+        const lookTwice = () => { look(); clearTimeout(again); again = setTimeout(look, 50); };
+        try { watcher = watch(path, lookTwice).on("error", lookTwice); } catch { /* the file is gone already */ }
+        lookTwice();
       });
       if (mine().length && !waiting().length) { db.close(); await woken; await open(); }
-      watcher?.close();
+      watcher?.close(); clearTimeout(again);
       rmSync(path, { force: true });
       if (!follow()) return console.log("The session that started this has left. Do not listen again, unless this session has joined a room since then.");
     }
