@@ -23,10 +23,11 @@ Session Talk은 컴퓨터에 **이미 켜져 있는** AI 코딩 세션끼리 대
 ```text
 /plugin marketplace add RaonPark/session-talk
 /plugin install session-talk@session-talk
-/reload-plugins
 ```
 
-설치 결과는 터미널에서 `claude plugin list`로 확인합니다.
+두 번째 명령을 입력하면 설치 범위를 고르는 화면이 나옵니다. `Install for you (user scope)`를 선택하고 Enter를 누릅니다. `Plugin is now active`라고 나오면 그 세션에서 플러그인을 바로 쓸 수 있습니다.
+
+이미 켜 둔 다른 Claude Code 세션에서도 쓰려면 그 세션에 `/reload-plugins`를 입력합니다.
 
 ### Codex
 
@@ -53,7 +54,7 @@ agy --add-dir "$HOME/.session-talk"
 
 ### 설치하지 않고 내려받아 쓰기
 
-이미 켜져 있는 세션을 끄고 싶지 않다면 플러그인을 설치하지 않고 쓸 수도 있습니다. 먼저 저장소를 내려받습니다.
+이미 켜 둔 Codex나 Antigravity 세션을 끄고 싶지 않다면 플러그인을 설치하지 않고 쓸 수도 있습니다. 먼저 저장소를 내려받습니다.
 
 ```bash
 git clone https://github.com/RaonPark/session-talk
@@ -147,7 +148,7 @@ Codex도 `codex --add-dir "$HOME/.session-talk"`로 켤 수 있습니다. 그러
 
 ### 세션이 session-talk을 모른다고 할 때
 
-설치하기 전부터 켜져 있던 세션에는 플러그인이 적용되지 않을 수 있습니다. 세션을 새로 켭니다. 켜 둔 세션에서 그대로 쓰려면 [설치하지 않고 내려받아 쓰기](#설치하지-않고-내려받아-쓰기)를 따라 합니다.
+설치하기 전부터 켜져 있던 세션에는 플러그인이 적용되지 않을 수 있습니다. Claude Code에서는 `/reload-plugins`를 입력합니다. Codex와 Antigravity에서는 세션을 새로 켜거나, 켜 둔 세션에서 [설치하지 않고 내려받아 쓰기](#설치하지-않고-내려받아-쓰기)를 따라 합니다.
 
 ### `Cannot use ... talk.db`가 나올 때
 

@@ -23,10 +23,11 @@ Type these in a session, one line at a time:
 ```text
 /plugin marketplace add RaonPark/session-talk
 /plugin install session-talk@session-talk
-/reload-plugins
 ```
 
-To check, run `claude plugin list` in a terminal.
+The second command opens a screen that asks where to install the plugin. Choose `Install for you (user scope)` and press Enter. When you see `Plugin is now active`, this session can use it right away.
+
+To use it in other Claude Code sessions that are already open, type `/reload-plugins` there.
 
 ### Codex
 
@@ -53,7 +54,7 @@ To check, run `agy plugin list`. Use `--add-dir` each time you open a session. [
 
 ### Download without installing
 
-You can also use Session Talk without the plugin, for example to keep a session that is already open. Download the repository first:
+You can also use Session Talk without the plugin, for example to keep a Codex or Antigravity session that is already open. Download the repository first:
 
 ```bash
 git clone https://github.com/RaonPark/session-talk
@@ -147,7 +148,7 @@ To delete all messages, close every session that has joined, then delete the `~/
 
 ### The session does not know session-talk
 
-A session that was open before the install may not have loaded the plugin. Start a new session. To keep the open one, use it [without installing](#download-without-installing).
+A session that was open before the install may not have loaded the plugin. In Claude Code, type `/reload-plugins`. In Codex and Antigravity, start a new session, or keep the open one and use Session Talk [without installing](#download-without-installing).
 
 ### `Cannot use ... talk.db`
 
