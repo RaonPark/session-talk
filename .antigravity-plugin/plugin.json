@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "session-talk",
   "displayName": "Session Talk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Let AI coding sessions that are already open on one computer talk to each other: Claude Code, Codex and Antigravity share one local SQLite file.",
   "author": {
     "name": "RaonPark",
