@@ -24,6 +24,7 @@ const HELP = `session-talk: messages between AI coding sessions on this computer
   send <to|all> "text"       send a message, with --from <name>
        --file <path>         read the text from a UTF-8 file instead
        --end                 say that the conversation is over. After the limit, only without text
+       --sure                send although a newer session may have taken the place of the receiver
   read <name>                print the new messages, if there are any
   wake <name>                tell a session again that it has a message, when send could not
   sessions                   list the open Codex and Claude Code sessions, also outside the room
@@ -151,6 +152,22 @@ async function openFor(members, starting) {
   await Promise.all(members.filter((m) => m.app !== "codex").map(async (m) => { if (await isListening(m.session)) listening.add(m.session); }));
   return { codex: uses("codex") ? await codexSessions() : null, "claude-code": uses("claude-code") ? claudeSessions(starting) : null, listening };
 }
+// One of the open sessions, for the user to recognize. Titles and messages are the words of others: one line each, in quotes.
+function card(s) {
+  const quote = (text) => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(line.length > 60 ? `${line.slice(0, 60)}...` : line); };
+  const here = all("SELECT * FROM member WHERE session=? AND active=1", s.id).map((m) => `, "${m.name}" in room "${m.room}"`).join("");
+  return `${s.id} (${s.app})${s.title ? ` ${quote(s.title)}` : ""}\n  ${s.folder}, started ${clock(s.started)}, ${s.asking ? "waiting for its user" : s.busy ? "working" : "idle"}${here}`
+    + (s.first ? `\n  First message: ${quote(s.first)}` : s.app === "codex" ? "\n  No message yet" : "");
+}
+const sameFolder = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+// The sessions that may have taken the place of a Codex member in its window. After /clear, Codex goes on in a new
+// session, tells nobody, and still lists the old one for a while. So these are the ones that started in the same folder
+// after the member was last seen, and that are in no room.
+function successors(m, open) {
+  const old = open.codex?.find((s) => s.id === m.session);
+  return !old ? [] : open.codex.filter((s) => s.started > m.seen_at && sameFolder(s.folder, old.folder) && s.id !== old.id
+    && !get("SELECT 1 FROM member WHERE session=? AND active=1", s.id));
+}
 // Every line of a body gets a prefix, so a body cannot imitate the lines this tool prints.
 const show = (m) => `#${m.id} ${m.sender} to ${m.receiver === "*" ? "all" : m.receiver}, ${clock(m.at)}${m.ending ? " [END]" : ""}\n`
   + m.body.split(/\r\n|[\n\r\u2028\u2029]/).map((line) => `| ${line}`).join("\n");
@@ -273,20 +290,21 @@ const address = (pid) => process.platform === "win32"
 const push = (pid, ask = {}) => new Promise((done) => {
   let reply = "", blocked = false;
   const socket = connect(address(pid));
-  socket.setEncoding("utf8").setTimeout(10_000, () => socket.destroy());
+  socket.setEncoding("utf8").setTimeout(25_000, () => socket.destroy()); // longer than the channel needs to answer
   socket.on("connect", () => socket.write(`${JSON.stringify(ask)}\n`)).on("data", (text) => { reply += text; })
     .on("error", (e) => { blocked = e.code === "EPERM" || e.code === "EACCES"; })
     .on("close", () => { try { done(JSON.parse(reply)); } catch { done({ on: false, blocked }); } });
 });
 
 // Tells whether the user started this Claude Code with the channel of this plugin, or null when that is unknown.
-// Claude Code drops the events of any other channel and does not say so.
-const hasChannel = (pid) => new Promise((done) => {
+// Claude Code drops the events of any other channel and does not say so. The first PowerShell on a slow computer can take
+// longer than 8 seconds. A hook cannot wait for that, but the channel can.
+const hasChannel = (pid, timeout = 8_000) => new Promise((done) => {
   const find = (text) => done(text.trim() ? /--(dangerously-load-development-)?channels\b.*\bsession-talk/s.test(text) : null);
   if (process.platform === "linux") try { return find(readFileSync(`/proc/${pid}/cmdline`, "utf8")); } catch { return done(null); }
   const [command, ...args] = process.platform === "win32"
     ? [join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`] : ["/bin/ps", "-ww", "-o", "args=", "-p", String(pid)];
-  execFile(command, args, { timeout: 8_000, windowsHide: true }, (e, out) => e ? done(null) : find(out));
+  execFile(command, args, { timeout, windowsHide: true }, (e, out) => e ? done(null) : find(out));
 });
 
 // In Claude Code and Antigravity, a background command that ends starts a turn. So "listen" sleeps until its file is gone, and a sender
@@ -490,6 +508,12 @@ const commands = {
     if (!body) fail(1, "The message is empty.");
     if (body.length > MAX_LENGTH) fail(1, `The message has ${body.length} characters, more than ${MAX_LENGTH}. Put it in a file that both sessions can read, and send the path.`);
     if (to === from) fail(1, "A session cannot message itself.");
+    own(from);
+    // Once a message is stored, the wrong session may read it. So look at the receiver first.
+    const target = opt.sure ? undefined : member(to), newer = target?.app === "codex" ? successors(target, await openFor([target])) : [];
+    if (newer.length) fail(5, `NOT SENT: "${to}" may be a session that its user has left. After /clear, Codex goes on in a new session and still lists the old one for a while. `
+      + `Since "${to}" was last seen (${clock(target.seen_at)}), ${newer.length === 1 ? "this session has" : "these sessions have"} started in the same folder:\n${newer.map(card).join("\n")}\n`
+      + `If you do not know which session the user means, ask. For a new one, run "invite <session id> --as ${to} --take" and then send again. For the one that has the name now, send again with --sure.`);
     const sent = tx(() => {
       own(from);
       const now = Date.now(), last = get("SELECT max(at) at FROM msg WHERE room=?", room).at;
@@ -584,14 +608,8 @@ const commands = {
   async sessions() {
     const codex = await codexSessions(), claude = claudeSessions(), me = whoAmI().session;
     if (!codex && !claude) fail(1, CANNOT_LIST);
-    // Titles and messages are the words of others: one line each, in quotes.
-    const quote = (text) => { const line = text.replace(/\s+/g, " ").trim(); return JSON.stringify(line.length > 60 ? `${line.slice(0, 60)}...` : line); };
-    const folder = (path) => process.platform === "win32" ? path.toLowerCase() : path, near = (s) => folder(s.folder) === folder(process.cwd());
-    const list = [...codex ?? [], ...claude ?? []].filter((s) => s.id !== me).sort((a, b) => near(b) - near(a) || b.started - a.started).map((s) => {
-      const here = all("SELECT * FROM member WHERE session=? AND active=1", s.id).map((m) => `, "${m.name}" in room "${m.room}"`).join("");
-      return `${s.id} (${s.app})${s.title ? ` ${quote(s.title)}` : ""}\n  ${s.folder}, started ${clock(s.started)}, ${s.asking ? "waiting for its user" : s.busy ? "working" : "idle"}${here}`
-        + (s.first ? `\n  First message: ${quote(s.first)}` : s.app === "codex" ? "\n  No message yet" : "");
-    });
+    const near = (s) => sameFolder(s.folder, process.cwd());
+    const list = [...codex ?? [], ...claude ?? []].filter((s) => s.id !== me).sort((a, b) => near(b) - near(a) || b.started - a.started).map(card);
     console.log(list.join("\n") || "No other session is open.");
     if (!codex) console.log(`\n${CANNOT_LIST}`);
     else if (list.length) console.log("\nA Codex session whose window has just been closed stays in this list for about a minute, and longer while it works.");
@@ -739,7 +757,7 @@ const commands = {
       createInterface({ input: socket }).once("line", async (line) => {
         try {
           const ask = JSON.parse(line);
-          on ??= await hasChannel(claude);
+          on ??= await hasChannel(claude, 20_000);
           // The text comes from here and not from the sender, so that nothing else gets into the session this way.
           if (on !== false && ask.name) write({ method: "notifications/claude/channel", params: { meta: { room: checkName(ask.room), name: checkName(ask.name) },
             content: `A message for "${ask.name}" is waiting in room "${ask.room}". Read it with: node "${script}" read ${ask.name} --room ${ask.room}` } });
@@ -781,7 +799,7 @@ try {
     parsed = parseArgs({ allowPositionals: true, options: {
       room: { type: "string" }, from: { type: "string" }, file: { type: "string" },
       last: { type: "string", default: "20" },
-      as: { type: "string" }, app: { type: "string" }, end: { type: "boolean" }, take: { type: "boolean" }, help: { type: "boolean", short: "h" } } });
+      as: { type: "string" }, app: { type: "string" }, end: { type: "boolean" }, take: { type: "boolean" }, sure: { type: "boolean" }, help: { type: "boolean", short: "h" } } });
   } catch (e) { fail(1, `${e.message}\n\n${HELP}`); }
   const [name, ...args] = parsed.positionals;
   opt = parsed.values;
