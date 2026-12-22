@@ -1,0 +1,35 @@
+{
+  "name": "session-talk",
+  "version": "0.1.0",
+  "description": "Let AI coding sessions that are already open on one computer talk to each other: Claude Code, Codex and Antigravity share one local SQLite file.",
+  "author": {
+    "name": "RaonPark",
+    "url": "https://github.com/RaonPark"
+  },
+  "homepage": "https://github.com/RaonPark/session-talk",
+  "repository": "https://github.com/RaonPark/session-talk",
+  "license": "Apache-2.0",
+  "keywords": [
+    "multi-agent",
+    "messaging",
+    "claude-code",
+    "antigravity",
+    "sqlite"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Session Talk",
+    "shortDescription": "Messages between open AI coding sessions",
+    "longDescription": "Let AI coding sessions that are already open on one computer talk to each other: Claude Code, Codex and Antigravity share one local SQLite file.",
+    "developerName": "RaonPark",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": "Join session-talk as codex.",
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png",
+    "brandColor": "#14213D"
+  }
+}

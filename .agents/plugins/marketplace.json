@@ -1,0 +1,12 @@
+{
+  "name": "session-talk",
+  "interface": { "displayName": "Session Talk" },
+  "plugins": [
+    {
+      "name": "session-talk",
+      "source": { "source": "local", "path": "./" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

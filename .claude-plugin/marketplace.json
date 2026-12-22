@@ -1,0 +1,8 @@
+{
+  "name": "session-talk",
+  "owner": { "name": "RaonPark", "url": "https://github.com/RaonPark" },
+  "description": "Messages between AI coding sessions on one computer.",
+  "plugins": [
+    { "name": "session-talk", "source": "./", "description": "Let AI coding sessions that are already open on one computer talk to each other: Claude Code, Codex and Antigravity share one local SQLite file." }
+  ]
+}
