@@ -45,23 +45,41 @@ claude --dangerously-load-development-channels plugin:session-talk@session-talk
 
 ### Codex
 
-터미널에서 다음 명령을 실행하고 Codex 세션을 새로 켭니다.
+세션 입력창에 명령을 하나씩 입력합니다. 앞 명령이 끝난 다음에 다음 명령을 입력합니다. 한꺼번에 붙여 넣으면 모두 셸로 전달되어 첫 번째 명령만 실행됩니다. 샌드박스 밖에서 실행해도 되는지 물으면 허용합니다.
 
-```bash
-codex plugin marketplace add RaonPark/session-talk
-codex plugin add session-talk@session-talk
+```text
+!codex plugin marketplace add RaonPark/session-talk
 ```
 
-설치 결과는 `codex plugin list --marketplace session-talk`로 확인합니다. `installed`라고 나오면 설치된 것입니다.
+```text
+!codex plugin add session-talk@session-talk
+```
+
+```text
+/new
+```
+
+`/new`를 입력하면 새 대화가 시작되고, 그 대화부터 플러그인을 쓸 수 있습니다. 플러그인을 설치한 대화에는 아직 적용되지 않습니다.
+
+터미널에서 설치하려면 `!`를 빼고 `codex` 명령 두 개를 실행한 뒤 Codex 세션을 새로 켭니다.
+
+설치 결과는 세션에서 `/plugins`를 입력해 확인합니다. `Session Talk` 옆에 `Installed`라고 나오면 설치된 것입니다. 터미널에서는 `codex plugin list --marketplace session-talk`로 확인합니다.
 
 플러그인에는 세션을 시작할 때 실행되는 훅이 들어 있습니다. 이 훅은 [Session Talk을 켜 둔 프로젝트](#프로젝트의-세션끼리-스스로-대화하게-하기)에서만 동작합니다. Claude Code에서는 방에 참가한 창에 `/clear`를 입력했을 때도 동작합니다. Codex는 사용자가 허용할 때까지 훅을 실행하지 않습니다. 세션에 `/hooks`를 입력해 명령을 확인하고 신뢰하도록 설정합니다. 플러그인을 업데이트하면 다시 물을 수 있습니다.
 
 ### Antigravity CLI
 
-터미널에서 다음 명령을 차례로 실행합니다. 두 번째 명령은 메시지를 저장할 폴더를 만들고, 세 번째 명령은 그 폴더에 쓸 수 있는 새 세션을 켭니다. 폴더가 이미 있으면 두 번째 명령은 건너뜁니다.
+세션 입력창에 다음 명령을 입력합니다. 플러그인에 들어 있는 훅을 먼저 보여 주면 명령을 확인하고 설치를 계속합니다.
+
+```text
+/plugin install https://github.com/RaonPark/session-talk
+```
+
+터미널에서 `agy plugin install https://github.com/RaonPark/session-talk`를 실행해도 됩니다.
+
+설치한 뒤에는 세션을 닫고 터미널에서 다음 명령을 차례로 실행합니다. 첫 번째 명령은 메시지를 저장할 폴더를 만들고, 두 번째 명령은 그 폴더에 쓸 수 있는 새 세션을 켭니다. 폴더가 이미 있으면 첫 번째 명령은 건너뜁니다.
 
 ```bash
-agy plugin install https://github.com/RaonPark/session-talk
 mkdir "$HOME/.session-talk"
 agy --add-dir "$HOME/.session-talk"
 ```
@@ -90,19 +108,43 @@ Git이 없으면 GitHub 페이지에서 **Code > Download ZIP**을 눌러 받은
 | Codex | `codex plugin marketplace upgrade session-talk` | `codex plugin remove session-talk@session-talk`<br>`codex plugin marketplace remove session-talk` |
 | Antigravity CLI | `agy plugin install https://github.com/RaonPark/session-talk` | `agy plugin uninstall session-talk` |
 
-세션 입력창에서도 업데이트할 수 있습니다.
+#### 세션 안에서 업데이트하기
 
-- **Claude Code:** 다음 두 줄을 한 줄씩 입력합니다.
+쓰는 앱의 명령을 세션 입력창에 하나씩 입력합니다. `!` 명령과 `/` 명령을 한꺼번에 붙여 넣으면 둘 다 셸로 전달되어 `/` 명령이 실패합니다.
 
-  ```text
-  ! claude plugin marketplace update session-talk && claude plugin update session-talk@session-talk
-  /reload-plugins
-  ```
+**Claude Code**
 
-- **Codex:** `!codex plugin marketplace upgrade session-talk`를 입력합니다. 샌드박스 밖에서 실행해도 되는지 물으면 허용합니다.
-- **Antigravity CLI:** `/plugin install https://github.com/RaonPark/session-talk`를 입력합니다.
+```text
+! claude plugin marketplace update session-talk && claude plugin update session-talk@session-talk
+```
 
-Claude Code에서는 `/plugin marketplace remove session-talk`를 입력하면 플러그인까지 삭제됩니다.
+```text
+/reload-plugins
+```
+
+**Codex**
+
+```text
+!codex plugin marketplace upgrade session-talk
+```
+
+```text
+/new
+```
+
+첫 번째 명령을 샌드박스 밖에서 실행해도 되는지 물으면 허용합니다. `/new`로 시작한 새 대화부터 새 버전을 씁니다.
+
+**Antigravity CLI**
+
+```text
+/plugin install https://github.com/RaonPark/session-talk
+```
+
+설치할 때와 같은 명령입니다. 업데이트한 뒤에는 세션을 새로 켭니다.
+
+#### 삭제하기
+
+앱별 삭제 명령은 위의 표에 있습니다. Claude Code 세션에서는 `/plugin marketplace remove session-talk`를 입력하면 플러그인까지 삭제됩니다.
 
 플러그인을 삭제해도 저장된 메시지는 남습니다. 메시지까지 지우는 방법은 [안전하게 쓰기](#안전하게-쓰기)에 있습니다.
 
@@ -222,7 +264,7 @@ Codex도 `codex --add-dir "$HOME/.session-talk"`로 켤 수 있습니다. 그러
 
 ### 세션이 session-talk을 모른다고 할 때
 
-설치하기 전부터 켜져 있던 세션에는 플러그인이 적용되지 않을 수 있습니다. Claude Code에서는 `/reload-plugins`를 입력합니다. Codex와 Antigravity에서는 세션을 새로 켜거나, 켜 둔 세션에서 [설치하지 않고 내려받아 쓰기](#설치하지-않고-내려받아-쓰기)를 따라 합니다.
+설치하기 전부터 켜져 있던 세션에는 플러그인이 적용되지 않을 수 있습니다. Claude Code에서는 `/reload-plugins`를 입력합니다. Codex에서는 `/new`를 입력하고, Antigravity에서는 세션을 새로 켭니다. 켜 둔 Codex나 Antigravity 대화를 이어 가려면 [설치하지 않고 내려받아 쓰기](#설치하지-않고-내려받아-쓰기)를 따라 합니다.
 
 ### `Cannot use ... talk.db`가 나올 때
 
