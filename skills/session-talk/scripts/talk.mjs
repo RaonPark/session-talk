@@ -509,8 +509,8 @@ const commands = {
     if (body.length > MAX_LENGTH) fail(1, `The message has ${body.length} characters, more than ${MAX_LENGTH}. Put it in a file that both sessions can read, and send the path.`);
     if (to === from) fail(1, "A session cannot message itself.");
     own(from);
-    // Once a message is stored, the wrong session may read it. So look at the receiver first.
-    const target = opt.sure ? undefined : member(to), newer = target?.app === "codex" ? successors(target, await openFor([target])) : [];
+    // Once a message is stored, the wrong session may read it. So look at the receiver first. An end without text tells nothing.
+    const target = opt.sure || (opt.end && !text) ? undefined : member(to), newer = target?.app === "codex" ? successors(target, await openFor([target])) : [];
     if (newer.length) fail(5, `NOT SENT: "${to}" may be a session that its user has left. After /clear, Codex goes on in a new session and still lists the old one for a while. `
       + `Since "${to}" was last seen (${clock(target.seen_at)}), ${newer.length === 1 ? "this session has" : "these sessions have"} started in the same folder:\n${newer.map(card).join("\n")}\n`
       + `If you do not know which session the user means, ask. For a new one, run "invite <session id> --as ${to} --take" and then send again. For the one that has the name now, send again with --sure.`);
@@ -576,17 +576,21 @@ const commands = {
       if (await isListening(session)) return console.log("Already listening. End the turn.");
       const path = bell(session);
       writeFileSync(path, "1");
-      let watcher;
-      // Watch first and then look for messages, so that none slips through in between.
+      let watcher, again;
+      // Watch first and then look for messages, so that none slips through in between. On macOS, a watch starts a moment
+      // after the call, and it does not report a change that comes while it reports another one. So each look is followed by
+      // one more, when the watch is ready again. Without it, this could miss that its file is gone, and sleep on. The watch
+      // gets ready when Node.js waits for events, and the second setImmediate always comes after that. A timer may not.
       const woken = new Promise((done) => {
         const look = () => {
           try { if (readFileSync(path, "utf8") === "?") writeFileSync(path, "1", { flag: "r+" }); } catch { if (!existsSync(path)) done(); }
         };
-        try { watcher = watch(path, look).on("error", look); } catch { /* the file is gone already */ }
-        look();
+        const lookTwice = () => { look(); clearImmediate(again); again = setImmediate(() => { again = setImmediate(look); }); };
+        try { watcher = watch(path, lookTwice).on("error", lookTwice); } catch { /* the file is gone already */ }
+        lookTwice();
       });
       if (mine().length && !waiting().length) { db.close(); await woken; await open(); }
-      watcher?.close();
+      watcher?.close(); clearImmediate(again);
       rmSync(path, { force: true });
       if (!follow()) return console.log("The session that started this has left. Do not listen again, unless this session has joined a room since then.");
     }

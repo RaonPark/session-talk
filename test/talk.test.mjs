@@ -111,6 +111,24 @@ function fakeClaude(home, sessions) {
   install(join(home, "claude"), "claude", "@anthropic-ai/claude-code", `if (process.argv.slice(2).join(" ") === "agents --json") console.log(${JSON.stringify(JSON.stringify(sessions))})`);
   return { PATH: join(home, "claude") };
 }
+// Stands in for fs.watch on macOS. That one reports a change and gets ready for the next only after the callback, and it
+// starts a moment after the call. A change in between is never reported. Here, "lost" is such a change.
+function watchLikeMac(when, lost) {
+  const fs = require("node:fs"), events = require("node:events");
+  fs.watch = (path, report) => {
+    const read = () => { try { return fs.readFileSync(path, "utf8"); } catch { return null; } };
+    const lose = () => { if (lost === "delete") fs.rmSync(path, { force: true }); else fs.writeFileSync(path, lost, { flag: "r+" }); };
+    let seen = read(), left = when === "report" ? 1 : 0;
+    if (when === "start") {
+      process.nextTick(() => { for (const end = Date.now() + 70; Date.now() < end;); }); // a slow computer
+      setImmediate(() => { lose(); seen = read(); });
+    }
+    const timer = setInterval(() => { if (read() === seen) return; report(); if (left-- > 0) lose(); seen = read(); }, 5);
+    setTimeout(() => process.exit(9), 8_000).unref(); // it would sleep forever
+    return Object.assign(new events(), { close: () => clearInterval(timer) });
+  };
+  require("node:module").syncBuiltinESMExports();
+}
 function install(bin, name, npmPackage, code) { // as npm does on Windows, and as a program elsewhere
   const windows = process.platform === "win32", dir = windows ? join(bin, "node_modules", npmPackage) : bin;
   mkdirSync(dir, { recursive: true });
@@ -328,6 +346,7 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.equal(codex.notices(), 0); assert.match((await talk(["log"])).out, /no messages/, "nothing is stored for the wrong session to read");
     assert.equal((await talk(["send", "codex", "x", "--from", "codex2"], env)).code, 4, "the sender is checked first");
 
+    assert.equal((await send("the end", "--end")).code, 5); assert.equal((await talk(["send", "codex", "--from", "a", "--end"], env)).code, 0, "an end without text tells nothing");
     assert.equal((await send("two", "--sure")).code, 0); assert.match((await read("codex", { CODEX_THREAD_ID: old })).out, /\| two/);
     assert.equal((await talk(["invite", next, "--as", "codex", "--take"], env)).code, 0);
     const sent = await send("three");
@@ -599,6 +618,24 @@ describe("session-talk", { concurrency: 4 }, () => {
     const last = talk(["listen"], B); await asleep();
     await talk(["leave", "b"], B); assert.equal(existsSync(bell), true); await talk(["leave", "bb", "--room", "two"], B);
     assert.match((await last).out, /has left/);
+  });
+
+  test("listen notices a change that the file watcher does not report", async () => {
+    const listen = async (when, lost) => {
+      const { home, talk } = setup(), preload = join(home, "watch.cjs"), bell = join(home, "session-b.listen");
+      writeFileSync(preload, `(${watchLikeMac})(${JSON.stringify(when)}, ${JSON.stringify(lost)})`);
+      await talk(["join", "a"], A); await talk(["join", "b"], B);
+      const listening = talk(["listen"], { ...B, NODE_OPTIONS: `--require "${preload.replaceAll("\\", "/")}"` });
+      if (when === "report") { for (let i = 0; !existsSync(bell); i++) { assert.ok(i < 500); await pause(20); } await pause(300); }
+      return { talk, listening };
+    };
+    const [asked, rung, early] = await Promise.all([listen("report", "?"), listen("report", "delete"), listen("start", "delete")]);
+    // Two sessions ask at the same moment, and only the first question is reported.
+    assert.doesNotMatch((await asked.talk(["who"], A)).out, /not listening/);
+    await asked.talk(["send", "b", "wake up", "--from", "a"], A); assert.match((await asked.listening).out, /\| wake up/);
+    // One session asks while another one has just sent a message.
+    await rung.talk(["who"], A); assert.equal((await rung.listening).code, 0, "it must not sleep on");
+    assert.equal((await early.listening).code, 0, "nor when a message comes at the start");
   });
 
   test("sessions that keep starting new conversations are stopped after a day's worth", async () => {
