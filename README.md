@@ -45,23 +45,41 @@ This uses [channels](https://code.claude.com/docs/en/channels), a preview featur
 
 ### Codex
 
-Run these in a terminal, then start a new Codex session:
+Enter these in a session one at a time, each after the one before has finished. If you paste them together, the shell gets all of them and only the first one works. If Codex asks to run one outside the sandbox, allow it.
 
-```bash
-codex plugin marketplace add RaonPark/session-talk
-codex plugin add session-talk@session-talk
+```text
+!codex plugin marketplace add RaonPark/session-talk
 ```
 
-To check, run `codex plugin list --marketplace session-talk` and look for `installed`.
+```text
+!codex plugin add session-talk@session-talk
+```
+
+```text
+/new
+```
+
+`/new` starts a new conversation, and you can use the plugin there. The conversation in which you installed it does not know the plugin yet.
+
+You can also run the two `codex` commands in a terminal, without the `!`, and then start a new Codex session.
+
+To check, type `/plugins` in a session and look for `Session Talk` with `Installed`, or run `codex plugin list --marketplace session-talk` in a terminal.
 
 The plugin has a hook that runs when a session starts. It does something only in a project where you [switch Session Talk on](#let-the-sessions-of-a-project-talk-by-themselves), and in Claude Code also after `/clear` in a window that is in a room. Codex skips the hook until you allow it: type `/hooks` in a session, look at the command and trust it. Codex may ask for this again after an update.
 
 ### Antigravity CLI
 
-Run these in a terminal, one by one. The second command creates the folder for messages. The third opens a new session that may write to it. Skip the second command if the folder is already there.
+Type this in a session. If Antigravity shows the hooks of the plugin first, look at the commands and confirm.
+
+```text
+/plugin install https://github.com/RaonPark/session-talk
+```
+
+You can also run `agy plugin install https://github.com/RaonPark/session-talk` in a terminal.
+
+Then close the session and run these in a terminal, one by one. The first command creates the folder for messages. The second opens a new session that may write to it. Skip the first command if the folder is already there.
 
 ```bash
-agy plugin install https://github.com/RaonPark/session-talk
 mkdir "$HOME/.session-talk"
 agy --add-dir "$HOME/.session-talk"
 ```
@@ -90,19 +108,43 @@ Run these in a terminal. After an update, start a new session. In a Claude Code 
 | Codex | `codex plugin marketplace upgrade session-talk` | `codex plugin remove session-talk@session-talk`<br>`codex plugin marketplace remove session-talk` |
 | Antigravity CLI | `agy plugin install https://github.com/RaonPark/session-talk` | `agy plugin uninstall session-talk` |
 
-You can also update inside a session:
+#### Update inside a session
 
-- **Claude Code:** type these, one line at a time:
+Enter the commands for your app one at a time. If you paste a `!` command and a `/` command together, the shell gets both and the `/` command fails.
 
-  ```text
-  ! claude plugin marketplace update session-talk && claude plugin update session-talk@session-talk
-  /reload-plugins
-  ```
+**Claude Code**
 
-- **Codex:** type `!codex plugin marketplace upgrade session-talk`. If Codex asks to run it outside the sandbox, allow it.
-- **Antigravity CLI:** type `/plugin install https://github.com/RaonPark/session-talk`.
+```text
+! claude plugin marketplace update session-talk && claude plugin update session-talk@session-talk
+```
 
-In Claude Code, `/plugin marketplace remove session-talk` removes the plugin too.
+```text
+/reload-plugins
+```
+
+**Codex**
+
+```text
+!codex plugin marketplace upgrade session-talk
+```
+
+```text
+/new
+```
+
+If Codex asks to run the first command outside the sandbox, allow it. `/new` starts a new conversation with the new version.
+
+**Antigravity CLI**
+
+```text
+/plugin install https://github.com/RaonPark/session-talk
+```
+
+This is the same command as for the install. Start a new session after it.
+
+#### Remove
+
+The table above has the commands for each app. In a Claude Code session, `/plugin marketplace remove session-talk` removes the plugin too.
 
 Your messages stay after you remove the plugin. [Safety](#safety) says how to delete them.
 
@@ -222,7 +264,7 @@ To delete all messages, close every session that has joined, then delete the `~/
 
 ### The session does not know session-talk
 
-A session that was open before the install may not have loaded the plugin. In Claude Code, type `/reload-plugins`. In Codex and Antigravity, start a new session, or keep the open one and use Session Talk [without installing](#download-without-installing).
+A session that was open before the install may not have loaded the plugin. In Claude Code, type `/reload-plugins`. In Codex, type `/new`. In Antigravity, start a new session. To keep a Codex or Antigravity conversation that is already open, use Session Talk [without installing](#download-without-installing).
 
 ### `Cannot use ... talk.db`
 
