@@ -346,6 +346,7 @@ describe("session-talk", { concurrency: 4 }, () => {
     assert.equal(codex.notices(), 0); assert.match((await talk(["log"])).out, /no messages/, "nothing is stored for the wrong session to read");
     assert.equal((await talk(["send", "codex", "x", "--from", "codex2"], env)).code, 4, "the sender is checked first");
 
+    assert.equal((await send("the end", "--end")).code, 5); assert.equal((await talk(["send", "codex", "--from", "a", "--end"], env)).code, 0, "an end without text tells nothing");
     assert.equal((await send("two", "--sure")).code, 0); assert.match((await read("codex", { CODEX_THREAD_ID: old })).out, /\| two/);
     assert.equal((await talk(["invite", next, "--as", "codex", "--take"], env)).code, 0);
     const sent = await send("three");
