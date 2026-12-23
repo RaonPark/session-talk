@@ -579,17 +579,18 @@ const commands = {
       let watcher, again;
       // Watch first and then look for messages, so that none slips through in between. On macOS, a watch starts a moment
       // after the call, and it does not report a change that comes while it reports another one. So each look is followed by
-      // one more, when the watch is ready again. Without it, this could miss that its file is gone, and sleep on.
+      // one more, when the watch is ready again. Without it, this could miss that its file is gone, and sleep on. The watch
+      // gets ready when Node.js waits for events, and the second setImmediate always comes after that. A timer may not.
       const woken = new Promise((done) => {
         const look = () => {
           try { if (readFileSync(path, "utf8") === "?") writeFileSync(path, "1", { flag: "r+" }); } catch { if (!existsSync(path)) done(); }
         };
-        const lookTwice = () => { look(); clearTimeout(again); again = setTimeout(look, 50); };
+        const lookTwice = () => { look(); clearImmediate(again); again = setImmediate(() => { again = setImmediate(look); }); };
         try { watcher = watch(path, lookTwice).on("error", lookTwice); } catch { /* the file is gone already */ }
         lookTwice();
       });
       if (mine().length && !waiting().length) { db.close(); await woken; await open(); }
-      watcher?.close(); clearTimeout(again);
+      watcher?.close(); clearImmediate(again);
       rmSync(path, { force: true });
       if (!follow()) return console.log("The session that started this has left. Do not listen again, unless this session has joined a room since then.");
     }

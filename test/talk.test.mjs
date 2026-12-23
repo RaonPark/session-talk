@@ -119,7 +119,10 @@ function watchLikeMac(when, lost) {
     const read = () => { try { return fs.readFileSync(path, "utf8"); } catch { return null; } };
     const lose = () => { if (lost === "delete") fs.rmSync(path, { force: true }); else fs.writeFileSync(path, lost, { flag: "r+" }); };
     let seen = read(), left = when === "report" ? 1 : 0;
-    if (when === "start") setImmediate(() => { lose(); seen = read(); });
+    if (when === "start") {
+      process.nextTick(() => { for (const end = Date.now() + 70; Date.now() < end;); }); // a slow computer
+      setImmediate(() => { lose(); seen = read(); });
+    }
     const timer = setInterval(() => { if (read() === seen) return; report(); if (left-- > 0) lose(); seen = read(); }, 5);
     setTimeout(() => process.exit(9), 8_000).unref(); // it would sleep forever
     return Object.assign(new events(), { close: () => clearInterval(timer) });
